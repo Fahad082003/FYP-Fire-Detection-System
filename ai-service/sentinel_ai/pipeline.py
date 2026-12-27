@@ -6,14 +6,17 @@ from datetime import datetime, timezone
 import numpy as np
 
 from .detector import Det, YoloxDetector
-from .tracker import IouTracker
+from .tracker import IouTracker, iou
 
 DEFAULTS = {
     "confirm_frames": 3,          # fire/smoke track must be seen in this many frames before it is reported
     "severity_area_percent": {"Medium": 2.0, "High": 10.0, "Critical": 25.0},  # fire boxes as % of frame; below Medium = Low
     "fire_zone_margin": 0.25,     # AI danger zone around confirmed fire = fire box grown by this fraction per side
+    "fire_zoom_margin": 1.0,      # people are looked for again in a crop around each fire, grown by this per side; 0 = off
     "heatmap": {"rows": 9, "cols": 16, "decay": 0.8},
 }
+
+MAX_FIRE_ZOOMS = 2  # largest fires only: every zoom is one more person inference
 
 
 def fire_severity(area_percent: float, thresholds: dict) -> str:
@@ -30,6 +33,12 @@ def fire_area_percent(boxes, fw: int, fh: int) -> float:
     for x, y, w, h in boxes:
         mask[max(0, int(y)):max(0, min(fh, int(np.ceil(y + h)))), max(0, int(x)):max(0, min(fw, int(np.ceil(x + w))))] = True
     return float(mask.mean() * 100)
+
+
+def _overlap_of_smaller(a, b) -> float:
+    iw = max(0.0, min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]))
+    ih = max(0.0, min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]))
+    return iw * ih / max(1e-6, min(a[2] * a[3], b[2] * b[3]))
 
 
 class CameraPipeline:
@@ -50,6 +59,7 @@ class CameraPipeline:
         """temporal=False for single test images: nothing to confirm against, so every detection above threshold counts."""
         fh, fw = bgr.shape[:2]
         dets: list[Det] = [d for det in self.detectors for d in det.detect(bgr)]
+        dets += self._people_near_fire(bgr, dets)
         if temporal:
             dets = self.tracker.update(dets)
         need = self.s["confirm_frames"] if temporal else 1
@@ -85,9 +95,37 @@ class CameraPipeline:
             "model": self.model,
         }
 
+    def _people_near_fire(self, bgr: np.ndarray, dets: list[Det]) -> list[Det]:
+        """Second look for people in an enlarged crop around each fire: small, dark or burning people are often missed in the
+        whole frame. Same model and threshold; returns only people the whole frame did not already give."""
+        m = self.s["fire_zoom_margin"]
+        fires = sorted((d.box for d in dets if d.category == "Fire"), key=lambda b: b[2] * b[3], reverse=True)[:MAX_FIRE_ZOOMS]
+        if m <= 0 or not fires:
+            return []
+        finders = [d for d in self.detectors if "Human" in d.categories.values()]
+        fh, fw = bgr.shape[:2]
+        people, found = [d for d in dets if d.category == "Human"], []
+        for x, y, w, h in fires:
+            x0, y0 = int(max(0, x - w * m)), int(max(0, y - h * m))
+            x1, y1 = int(min(fw, np.ceil(x + w * (1 + m)))), int(min(fh, np.ceil(y + h * (1 + m))))
+            if min((x1 - x0) / fw, (y1 - y0) / fh) > 0.9:
+                continue  # nearly the whole frame: nothing would be enlarged
+            for d in (d for det in finders for d in det.detect(bgr[y0:y1, x0:x1]) if d.category == "Human"):
+                bx, by, bw, bh = d.box
+                # a person cut by the crop is only part of a box: compare by overlap with the smaller box, not by IoU
+                cut = ((x0 > 0 and bx <= 2) or (y0 > 0 and by <= 2) or (x1 < fw and bx + bw >= x1 - x0 - 2)
+                       or (y1 < fh and by + bh >= y1 - y0 - 2))
+                d.box, d.zoomed = (round(bx + x0, 1), round(by + y0, 1), bw, bh), True
+                if not any(iou(d.box, p.box) >= 0.45 or (cut and _overlap_of_smaller(d.box, p.box) >= 0.7) for p in people):
+                    people.append(d)
+                    found.append(d)
+        return found
+
     def _explain(self, d: Det, fw: int, fh: int, temporal: bool, need: int) -> str:
         parts = [f"{d.label} {d.confidence:.2f} >= threshold {d.threshold:.2f} ({d.model})",
                  f"box {d.box[2] * d.box[3] / (fw * fh) * 100:.1f}% of frame"]
+        if d.zoomed:
+            parts.append("found by zooming in on the fire")
         if not temporal:
             parts.append("single image: no multi-frame confirmation")
         elif d.category == "Human":

@@ -24,6 +24,7 @@ class Det:
     hits: int = 1            # frames this track was seen in (set by the tracker)
     age: int = 1             # frames since the track started
     explanation: str | None = None
+    zoomed: bool = False     # found in the second look around a fire, not in the whole frame
 
 
 class ModelError(RuntimeError):

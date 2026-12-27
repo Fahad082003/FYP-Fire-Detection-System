@@ -5,7 +5,8 @@
   "settings": {
     "confirm_frames": 3,
     "severity_area_percent": { "Medium": 2.0, "High": 10.0, "Critical": 25.0 },
-    "fire_zone_margin": 0.25
+    "fire_zone_margin": 0.25,
+    "fire_zoom_margin": 1.0
   },
   "cameras": [
     { "cameraId": "cam-lobby", "source": "${CAM_LOBBY_URL}", "fps": 1, "enabled": false },

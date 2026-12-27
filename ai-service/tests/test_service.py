@@ -304,6 +304,41 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(pipe.s["confirm_frames"], 3)
 
 
+class FireZoomTests(unittest.TestCase):
+    """The second look for people around a fire. Frame 832x832; fire 100x100 at (300, 300) -> crop (200, 200)-(500, 500)."""
+    FIRE = [(175, 175, 50, 50, 0.9, 1)]
+    IMG = np.zeros((832, 832, 3), np.uint8)
+
+    def run_pipe(self, person_frames, fire=None, settings=None):
+        person = detector(SPEC_PERSON, *person_frames)
+        pipe = CameraPipeline([person, detector(SPEC_FIRE, self.FIRE if fire is None else fire)], "c", True, settings)
+        return [d for d in pipe.process(self.IMG, temporal=False)["detections"] if d["category"] == "Human"], person.session.calls
+
+    def test_a_person_missed_in_the_frame_is_found_near_the_fire_in_frame_coordinates(self):
+        [p], calls = self.run_pipe([[], [(208, 208, 104, 208, 0.8, 0)]])
+        self.assertEqual(calls, 2)
+        k = 300 / 416
+        np.testing.assert_allclose(p["bbox"], (200 + 156 * k, 200 + 104 * k, 104 * k, 208 * k), atol=0.3)
+        self.assertIn("zooming in on the fire", p["explanation"])
+
+    def test_no_fire_or_a_zero_margin_costs_no_second_look(self):
+        self.assertEqual(self.run_pipe([[], [(208, 208, 104, 208, 0.8, 0)]], fire=[]), ([], 1))
+        self.assertEqual(self.run_pipe([[], [(208, 208, 104, 208, 0.8, 0)]], settings={"fire_zoom_margin": 0}), ([], 1))
+
+    def test_a_person_already_found_is_not_counted_twice(self):
+        k = 416 / 300  # whole frame: (300, 250, 100, 200); the same person again in the crop
+        people, calls = self.run_pipe([[(175, 175, 50, 100, 0.9, 0)], [(150 * k, 150 * k, 100 * k, 200 * k, 0.8, 0)]])
+        self.assertEqual((len(people), calls), (1, 2))
+
+    def test_the_visible_part_of_a_person_cut_by_the_crop_is_not_a_second_person(self):
+        k = 416 / 300  # whole frame: (100, 250, 140, 200); the crop starts at x=200 and shows only the right 40 px
+        people, calls = self.run_pipe([[(85, 175, 70, 100, 0.9, 0)], [(20 * k, 150 * k, 40 * k, 200 * k, 0.8, 0)]])
+        self.assertEqual((len(people), calls), (1, 2))
+
+    def test_a_low_score_in_the_zoom_is_still_refused(self):
+        self.assertEqual(self.run_pipe([[], [(208, 208, 104, 208, 0.3, 0)]]), ([], 2))
+
+
 class ServiceTests(unittest.TestCase):
     def start(self, engine, cameras=(), server_class=Server):
         server = server_class(("127.0.0.1", 0), make_handler(engine, list(cameras)))
