@@ -169,8 +169,8 @@ test('incidents: a fire alert appears live with a toast, raises the alarm frame,
   await page.getByText('No open incidents.').waitFor();
   await banner(page).filter({ hasText: 'ALL SYSTEMS NOMINAL' }).waitFor(POLL);
   assert.equal(await page.locator('#alarm-frame').isVisible(), false);
-  await page.locator('#incident-filter').getByText('All').click();
-  assert.match(await page.locator('#incident-rows').textContent(), /Resolved/);
+  await page.goto(`${BASE}/activity`); // a closed incident leaves the Incidents page and stays in the history
+  await page.locator('#history-table tr', { hasText: 'Resolved by' }).first().waitFor();
   assert.deepEqual(page.problems, []);
   await page.context().close();
 });
@@ -185,8 +185,8 @@ test('false alarm: an operator marks an open incident as a false alarm after con
   await row.getByRole('button', { name: 'False alarm' }).click();
   await page.locator('#confirm-dialog').getByRole('button', { name: 'False alarm' }).click();
   await page.getByText('No open incidents.').waitFor();
-  await page.locator('#incident-filter').getByText('All').click();
-  await row.filter({ hasText: 'False alarm' }).waitFor();
+  await page.goto(`${BASE}/activity`);
+  await page.locator('#history-table tr', { hasText: `#${body.incidentId}` }).filter({ hasText: 'False alarm' }).first().waitFor();
   assert.equal((await api(`/api/incidents/${body.incidentId}`)).falseAlarm, true);
   assert.equal((await api(`/api/incidents/logs?incidentId=${body.incidentId}&type=FalseAlarm`)).length, 1);
   assert.deepEqual(page.problems, []);

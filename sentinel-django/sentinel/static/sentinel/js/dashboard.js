@@ -620,7 +620,7 @@ live.on('tick', () => $('relays')?.querySelectorAll('[data-relay]').forEach((li)
 // ================================================================ alert logs
 const SOURCE_LABEL = { Vision: 'AI Vision', Sensor: 'Sensor', Manual: 'Manual', CameraLost: 'Camera lost', SensorLost: 'Sensor lost', Crowd: 'Crowd' };
 const linkedIncident = Number(new URLSearchParams(location.search).get('incident')) || null; // a push notification's link
-let incidentFilter = 'open', selectedIncident = linkedIncident;
+let selectedIncident = linkedIncident;
 const resolving = new Set();
 const locationOf = (i) => (i.cameraName ? `${i.zone} (${i.cameraName})` : i.sensorId ? `${i.zone} (sensor ${i.sensorId})` : i.zone);
 
@@ -632,7 +632,7 @@ function renderIncidents() {
     body.innerHTML = `<tr><td colspan="10" class="empty">${live.state === 'disconnected' ? 'Cannot reach the realtime server — retrying…' : 'Loading incidents…'}</td></tr>`;
     return;
   }
-  const rows = incidentFilter === 'open' ? live.openIncidents() : live.incidents;
+  const rows = live.openIncidents(); // closed ones are history: on the Activity Log page
   body.innerHTML = rows.length ? rows.map((i) => {
     const critical = i.severity === 'Critical' && !i.isResolved;
     return `<tr class="inc ${critical ? 'row-critical' : ''} ${i.isResolved ? 'row-resolved' : ''} ${selectedIncident === i.id ? 'selected' : ''}">
@@ -645,7 +645,7 @@ function renderIncidents() {
       <td class="small nowrap">${i.humanCount} people${i.dangerCount > 0 ? ` · <span class="text-amber">${i.dangerCount} in danger</span>` : ''}</td>
       <td class="small strong ${i.falseAlarm ? 'muted' : i.isResolved ? 'text-green' : 'text-amber'}">${i.falseAlarm ? 'False alarm' : i.isResolved ? 'Resolved' : 'Open'}</td>
       <td class="nowrap">${i.isResolved ? '' : resolveButtons(i)}</td></tr>`;
-  }).join('') : `<tr><td colspan="7" class="empty">${incidentFilter === 'open' ? 'No open incidents.' : 'No incidents recorded.'}</td></tr>`;
+  }).join('') : `<tr><td colspan="7" class="empty">No open incidents.</td></tr>`;
   renderIncidentDetail();
 }
 
@@ -672,13 +672,6 @@ function renderIncidentDetail() {
     ${i.isResolved ? '' : `<div class="row">${resolveButtons(i)}</div>`}`;
 }
 
-$('incident-filter')?.addEventListener('click', (e) => {
-  const b = e.target.closest('[data-filter]');
-  if (!b) return;
-  incidentFilter = b.dataset.filter;
-  for (const x of $('incident-filter').children) x.setAttribute('aria-selected', String(x === b));
-  renderIncidents();
-});
 async function onIncidentClick(e) {
   const picked = Number(e.target.closest('[data-pick-incident]')?.dataset.pickIncident);
   if (picked) { // select it: its details
