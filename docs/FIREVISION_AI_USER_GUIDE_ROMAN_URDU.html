@@ -381,7 +381,7 @@ git pull
 <p><strong>Occupancy &amp; Heatmap</strong> (naya): upar floor tabs, 4 cards (People seen now, Rooms with live data, Crowded rooms, Exits near capacity), naqsha jamni (purple) <strong>log-per-kamra heatmap</strong> ke saath (yahan fire risk layer shuru mein band), <strong>"People per room"</strong> table (Live / Stale / Unknown; data na ho to jhoota 0 <strong>nahi</strong>, "Unknown"), aur <strong>"Crowd at the exits"</strong> table (har exit ki taraf kitne log, limit, haal, mashwara jaise "Send people to exit 'X'" ya "No safe alternative route").</p>
 <p><img alt="Occupancy and Heatmap page" src="images/ui-occupancy.png" /></p>
 <p><em>Tasveer: Occupancy &amp; Heatmap, simulated test data.</em></p>
-<p><strong>Incidents</strong> (title "Incident Management"): Fire aur Smoke cards, incidents ki list (severity chip, <strong>SMOKE</strong> tag, <strong>Resolve</strong> / <strong>False alarm</strong>), incident ki tafseel (aag ka size, dhuwan, log, waqt), aur <strong>"What happened"</strong> history filters ke saath.</p>
+<p><strong>Incidents</strong> (title "Incident Management"): Fire aur Smoke cards, incidents ki list (severity chip, <strong>SMOKE</strong> tag, <strong>Resolve</strong> / <strong>False alarm</strong>), incident ki tafseel (aag ka size, dhuwan, log, waqt). History <strong>Activity Log</strong> page par hai.</p>
 <p><img alt="Incidents page" src="images/ui-incidents.png" /></p>
 <p><em>Tasveer: Incidents, simulated test data.</em></p>
 <p><strong>Sensors:</strong> table (reading, limit, Normal/Warning/Alarm/Critical/Not reporting/Stale, aakhri update, chhota graph); click = history.</p>
@@ -627,13 +627,13 @@ git pull
 <li class="task"><input type="checkbox" data-task="31" aria-label="Ho gaya"> Limit wapas bara karein (ya log kam hon): Crowd incident <strong>khud resolve</strong>. Stale/Unknown data par crowd incident na khulta hai na band hota hai.</li>
 </ul>
 <hr /></section><section class="chapter" data-ch="17"><h1 id="ch17">17. Test 8: Incidents, History Aur Smoke</h1>
-<h3 id="ch17-a-history">A. "What happened" history</h3>
+<h3 id="ch17-a-history">A. Tafseel aur history</h3>
 <ol>
 <li>Sidebar → <strong>Incidents</strong> → kisi incident par click.</li>
 </ol>
 <ul>
 <li class="task"><input type="checkbox" data-task="32" aria-label="Ho gaya"> Tafseel: aag ka size, dhuwan, log, waqt.</li>
-<li class="task"><input type="checkbox" data-task="33" aria-label="Ho gaya"> "What happened" mein logs: <code>Opened</code>, <code>Escalated</code>, <code>FireMeasurement</code>, <code>SmokeMeasurement</code>, <code>PersonInDanger</code>, <code>EvacuationRoute</code>, <code>Notification</code>, <code>Resolved</code>; filter "All event types" se ek type chunein.</li>
+<li class="task"><input type="checkbox" data-task="33" aria-label="Ho gaya"> Sidebar → <strong>Activity Log</strong> → "Saved history" mein logs: <code>Opened</code>, <code>Escalated</code>, <code>FireMeasurement</code>, <code>SmokeMeasurement</code>, <code>PersonInDanger</code>, <code>EvacuationRoute</code>, <code>Notification</code>, <code>Resolved</code>; filter "All event types" se ek type chunein.</li>
 </ul>
 <h3 id="ch17-b-smoke">B. Sirf dhuwan wala incident (naya)</h3>
 <p>Ab aag aur dhuwan <strong>alag alag</strong> incident khol sakte hain. Test ke liye repo ki video <code>ai-service\samples\fire-test.avi</code> AI ko camera ki tarah dein (Test 9, <code>config.json</code> wala tareeqa, <code>"source": "samples/fire-test.avi"</code>).</p>

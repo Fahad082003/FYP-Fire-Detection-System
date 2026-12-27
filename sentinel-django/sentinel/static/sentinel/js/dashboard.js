@@ -652,7 +652,7 @@ function renderIncidents() {
 const resolveButtons = (i) => `<button type="button" class="btn btn-sm btn-success" data-resolve="${i.id}" ${resolving.has(i.id) ? 'disabled' : ''}>Resolve</button>
   <button type="button" class="btn btn-sm btn-ghost" data-resolve="${i.id}" data-false-alarm ${resolving.has(i.id) ? 'disabled' : ''}>False alarm</button>`;
 
-/** The selected incident in plain words; its history is the "What happened" panel below it. */
+/** The selected incident in plain words; its history is on the Activity Log page. */
 function renderIncidentDetail() {
   const box = $('incident-detail');
   const i = live.incidents.find((x) => x.id === selectedIncident);
@@ -664,7 +664,7 @@ function renderIncidentDetail() {
       <div><dt>Where</dt><dd>${esc(i.zone)}</dd></div>
       <div><dt>Seen by</dt><dd>${esc(by)}${i.corroborated ? ' · confirmed by a smoke sensor' : ''}</dd></div>
       <div><dt>Fire size</dt><dd>${i.fireDetected ? esc(fireSeverityText(i.fireSeverity) ?? 'yes') : 'no fire'}</dd></div>
-      <div><dt>Smoke</dt><dd>${i.smokeDetected ? 'seen by the AI (see the history for when and how sure)' : 'no smoke seen'}</dd></div>
+      <div><dt>Smoke</dt><dd>${i.smokeDetected ? 'seen by the AI' : 'no smoke seen'}</dd></div>
       <div><dt>People</dt><dd>${i.humanCount} seen · ${i.dangerCount} in danger</dd></div>
       <div><dt>Opened</dt><dd>${esc(dateTimeOf(i.timestamp))}</dd></div>
       ${i.resolvedAt ? `<div><dt>Resolved</dt><dd>${esc(dateTimeOf(i.resolvedAt))}</dd></div>` : ''}
@@ -681,10 +681,9 @@ $('incident-filter')?.addEventListener('click', (e) => {
 });
 async function onIncidentClick(e) {
   const picked = Number(e.target.closest('[data-pick-incident]')?.dataset.pickIncident);
-  if (picked) { // select it: its details and its history
+  if (picked) { // select it: its details
     selectedIncident = picked;
     renderIncidents();
-    if ($('history-incident')) { $('history-incident').value = String(picked); history.incidentId = picked; loadHistory(); }
     return;
   }
   const button = e.target.closest('[data-resolve]');
@@ -734,9 +733,9 @@ function renderFireSmoke() {
 }
 for (const name of ['stats', 'incidents', 'sensors', 'cameras', 'snapshot', 'tick']) live.on(name, renderFireSmoke);
 
-// ================================================================ incident history
+// ================================================================ incident history (Activity Log page)
 const CHART_W = 600, CHART_H = 140;
-const history = { incidentId: $('incident-rows') ? linkedIncident : null, type: '', logs: [], measurements: [], sensor: null, trend: null, loading: false, error: null, request: 0 };
+const history = { incidentId: null, type: '', logs: [], measurements: [], sensor: null, trend: null, loading: false, error: null, request: 0 };
 const TECHNICAL_LOGS = ['FireMeasurement', 'SmokeMeasurement', 'SensorRecovered']; // saved, not listed (services.TECHNICAL_LOGS)
 const EVENT_NAME = { FalseAlarm: 'False alarm', PersonInDanger: 'Person in danger', FireGrowth: 'Fire growing', RiskWarning: 'Risk warning',
   EvacuationRoute: 'Evacuation route', Corroborated: 'Confirmed by sensor', SettingChanged: 'Setting changed' };

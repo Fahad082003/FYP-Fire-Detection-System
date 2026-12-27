@@ -664,7 +664,7 @@ li.task:has(input:checked) { color: var(--muted); text-decoration: line-through;
 <li>Graph par likha hai <strong>"not a physical fire size"</strong>: ye screen par hissa hai, meters nahi.</li>
 </ul>
 <p><img alt="Incident Management page (simulated test data)" src="images/ui-incidents.png" /></p>
-<p><em>Incidents page ("Incident Management"): list, detail aur "What happened" history. Simulated test data.</em></p>
+<p><em>Incidents page ("Incident Management"): list aur detail. Simulated test data.</em></p>
 <h3 id="ch8-logs-incidentlogs-table">Logs (<code>IncidentLogs</code> table)</h3>
 <div class="table-wrap"><table>
 <thead>
@@ -716,7 +716,7 @@ li.task:has(input:checked) { color: var(--muted); text-decoration: line-through;
 </tr>
 </tbody>
 </table></div>
-<p>Har log mein <code>Simulated</code> column. Dashboard par SIMULATED aur ESTIMATE labels. Naya log SSE event <code>incidentLog</code> (<code>/api/events</code>) se foran screen par. Incidents page ki "What happened" history mein type ke filters hain (FireMeasurement, SmokeMeasurement waghera).</p>
+<p>Har log mein <code>Simulated</code> column. Dashboard par SIMULATED aur ESTIMATE labels. Naya log SSE event <code>incidentLog</code> (<code>/api/events</code>) se foran screen par. Activity Log page ki "Saved history" mein type ke filters hain (FireMeasurement, SmokeMeasurement waghera).</p>
 <hr /></section><section class="chapter" data-ch="9"><h1 id="ch9">9. Floor Plans, Evacuation Raasta Aur Waqt</h1>
 <h3 id="ch9-naqsha-banana-floor-plans-page">Naqsha banana (Floor Plan → "Edit plan")</h3>
 <p>Naqsha dekhne ka page <code>/map</code> (sidebar: <strong>Floor Plan</strong>) hai; <strong>"Edit plan"</strong> editor kholta hai (<code>/floor-plans</code>).</p>
@@ -1091,10 +1091,10 @@ SmartSprinklers          Users ──1──* PushSubscriptions
 <tr><td><strong>Live Cameras</strong></td><td>Tiles par ghari aur LIVE / NO AI DATA; aag = solid laal box, dhuwan = dashed narangi box, insaan = hara. Aag/dhuwan mein bara FIRE/SMOKE DETECTED banner aur wo camera sab se pehle. Calibrated camera par aag ke waqt raasta video par (WAY OUT chip). Filters: All / Problems / CCTV / Drone. Camera par click = tafseel (IN DANGER ginti, aag ka size, "Open incident #" link)</td></tr>
 <tr><td><strong>Floor Plan</strong></td><td>Floor tabs, naqsha, camera ke nishaan, sensor icons (halat ka rang), insaanon ke nuqte, "People per room" aur "Fire risk" layers (checkbox), "Demo fire" checkbox. Point par click = GO TO banner ("via" ke saath), raasta, faasla, waqt, exits ka muqabla, rescue list. "Edit plan" = editor (Chapter 9)</td></tr>
 <tr><td><strong>Occupancy &amp; Heatmap</strong></td><td>Floor tabs, 4 cards (People seen now, Rooms with live data, Crowded rooms, Exits near capacity), jamni heatmap wala naqsha, "People per room" table (Live / Stale / Unknown, kabhi nakli 0 nahi) aur "Crowd at the exits" table (load, limit, halat, mashwara)</td></tr>
-<tr><td><strong>Incidents</strong> ("Incident Management")</td><td>Fire aur Smoke cards, incident list (severity chip, SMOKE tag, Resolve / False alarm), detail (aag ka size, dhuwan, log, waqt), "What happened" history filters ke saath. Link <code>/incidents?incident=&lt;id&gt;</code> seedha wohi incident kholta hai (push click)</td></tr>
+<tr><td><strong>Incidents</strong> ("Incident Management")</td><td>Fire aur Smoke cards, incident list (severity chip, SMOKE tag, Resolve / False alarm), detail (aag ka size, dhuwan, log, waqt). History Activity Log page par hai. Link <code>/incidents?incident=&lt;id&gt;</code> seedha wohi incident kholta hai (push click)</td></tr>
 <tr><td><strong>Sensors</strong></td><td>Table: reading, limit, Normal/Warning/Alarm/Critical/Not reporting/Stale, aakhri update, sparkline; click = history</td></tr>
 <tr><td><strong>Sprinklers</strong></td><td>Zones aur relays (Auto/Manual). ⚠️ Relay ON karna <strong>asli action</strong> hai (hardware jura ho to pani chalega)</td></tr>
-<tr><td><strong>Activity Log</strong></td><td>Live event log, filters ke saath</td></tr>
+<tr><td><strong>Activity Log</strong></td><td>Live event log, aur "Saved history" filters ke saath</td></tr>
 <tr><td><strong>Reports &amp; Analytics</strong></td><td>Date range (7/30 din, custom), totals, roz ka graph, severity aur source ke hisaab se (ab "Crowd" bhi), aur "Model accuracy" section (Chapter 18). Incidents ki ginti accuracy <strong>nahi</strong> hai</td></tr>
 <tr><td><strong>AI Settings</strong></td><td>Service ka haal, har model ka card "Detection threshold" slider ke saath, camera sources, "Test with a picture" (Chapter 20)</td></tr>
 <tr><td><strong>Notifications &amp; System Health</strong></td><td>Health cards (Database, Django Backend, AI Service, AI Models, Cameras, Sensors, Live Updates, Simulator) har 10 second <code>GET /api/system/health</code> se (asli, hardcoded nahi), "Show details"; alert channels table (Configured / Not configured / Disabled + wajah); "Push notifications on this browser (Firebase)" panel; "Recent notification activity". Har service ki latency: "Data Not Available"</td></tr>

@@ -204,6 +204,7 @@ test('fire size labels: the AI fire severity keeps its name and adds Small/Mediu
   await page.locator('.tile', { hasText: 'Warehouse Floor' }).locator('.chips', { hasText: 'FIRE Low · Small' }).waitFor();
   await page.goto(`${BASE}/incidents`);
   await page.locator('#incident-rows tr', { hasText: 'Warehouse Floor' }).filter({ hasText: 'Low · Small' }).waitFor();
+  await page.goto(`${BASE}/activity`); // the history is on the Activity Log page
   await page.locator('#history-table', { hasText: 'FIRE Low · Small' }).waitFor();
   assert.deepEqual(page.problems, []);
   await page.context().close();
@@ -214,6 +215,8 @@ test('fire trend: the history chart of a camera incident shows the server trend,
   await postFrame({ cameraId: 'cam-server', fireSeverity: 'Low', detections: [{ category: 'Fire', confidence: 0.9, bbox: [100, 100, 60, 60] }] });
   await page.locator('#incident-rows tr', { hasText: 'Server Hall' }).waitFor();
   const [incident] = (await api('/api/incidents?resolved=false')).filter((i) => i.cameraId === 'cam-server');
+  await page.goto(`${BASE}/activity`);
+  await page.locator(`#history-incident option[value="${incident.id}"]`).waitFor({ state: 'attached' });
   await page.selectOption('#history-incident', String(incident.id));
   const trend = page.locator('#history-chart [data-trend]');
   await trend.filter({ hasText: 'Insufficient data' }).waitFor();
@@ -546,12 +549,13 @@ test('fusion: a camera fire and a smoke warning in the same zone mark the incide
     body: JSON.stringify({ readings: [{ sensorId: 'smoke-c1', value }], simulated: true }) });
   await smoke(250); // Warning (limit 300 ppm)
   await row.filter({ hasText: '+ SMOKE SENSOR' }).waitFor();
-  await page.locator('#history-table', { hasText: 'Confirmed by sensor' }).waitFor();
   await smoke(260);
   const logs = await api(`/api/incidents/logs?incidentId=${body.incidentId}&type=Corroborated`);
   assert.equal(logs.length, 1);
   assert.match(logs[0].details, /^Smoke sensor smoke-c1 in the same zone read 250ppm/);
   assert.equal((await api(`/api/incidents/${body.incidentId}`)).severity, 'Medium'); // a record only, never a severity change
+  await page.goto(`${BASE}/activity`);
+  await page.locator('#history-table', { hasText: 'Confirmed by sensor' }).waitFor();
   assert.deepEqual(page.problems, []);
   await page.context().close();
 });
@@ -697,6 +701,8 @@ test('smoke: a smoke-only camera alert is its own incident, marked SMOKE (no fir
   assert.match(await row.textContent(), /Medium/);
   await row.locator('[data-pick-incident]').click();
   await page.locator('#incident-detail', { hasText: 'no fire' }).filter({ hasText: 'seen by the AI' }).waitFor();
+  assert.equal(await page.locator('#history-table').count(), 0); // Incidents is for resolving; the history is on the Activity Log
+  await page.goto(`${BASE}/activity`);
   await page.locator('#history-table', { hasText: 'Opened' }).waitFor();
   assert.doesNotMatch(await page.locator('#history-table').textContent(), /SmokeMeasurement/); // technical entries are saved, not listed
   assert.deepEqual(page.problems, []);
