@@ -455,11 +455,11 @@ li.task:has(input:checked) { color: var(--muted); text-decoration: line-through;
 <tbody>
 <tr>
 <td>Jo camera frames bhej raha tha, <strong>10 second</strong> se chup</td>
-<td>"Camera lost" incident (source <strong>Camera lost</strong>): <strong>Medium</strong></td>
+<td>Status <strong>Offline</strong>, dashboard par <strong>Camera offline</strong> alert. <strong>Incident nahi banta</strong></td>
 </tr>
 <tr>
 <td>Usi waqt us zone mein aag ka incident khula</td>
-<td><strong>High</strong>, message mein "while a fire incident is open in this zone"</td>
+<td>Wohi alert, Activity Log mein <strong>critical</strong> aur "while a fire incident is open in this zone"</td>
 </tr>
 <tr>
 <td>Camera dobara frames bhejne lage</td>
@@ -472,9 +472,11 @@ li.task:has(input:checked) { color: var(--muted); text-decoration: line-through;
 </tbody>
 </table></div>
 <ul>
-<li>Har chup rehne par <strong>ek</strong> alert, aur dobara chup ho to wohi khula incident update hota hai.</li>
+<li>Har chup rehne par <strong>ek</strong> alert. Camera wapas aaye to alert khud hat jata hai.</li>
+<li>Sensor chup ho jaye to bhi yehi: <strong>Sensor offline</strong> alert, incident nahi.</li>
 <li>Setting: <code>Alerts__CameraLostSeconds = 10</code> (alert taqreeban 10–12 second mein). Code: <code>sentinel/watchdog.py</code>, <code>alerts.camera_lost</code>.</li>
-<li>Ye <strong>High</strong> hai, emergency nahi, is liye SMS khud nahi jata. Operator dashboard par dekhta hai.</li>
+<li>SMS ya email nahi jata. Operator dashboard par dekhta hai.</li>
+<li>AI service jaan boojh kar band ho (<code>AiService__Enabled=false</code>) to AI frames na aane ko camera ka band hona nahi maana jata; status video se pata chalta hai.</li>
 <li>Had: last-frame ka waqt server ki memory mein rehta hai (is liye sirf <strong>ek</strong> server process). Server start par har stream link wala camera khud watch hota hai: restart ke dauran mara hua camera <strong>60 second</strong> grace (<code>Alerts__CameraStartupGraceSeconds</code>) ke baad report hota hai.</li>
 </ul>
 <hr /></section><section class="chapter" data-ch="5"><h1 id="ch5">5. Sensors Aur Smart Sprinklers</h1>
@@ -516,6 +518,7 @@ li.task:has(input:checked) { color: var(--muted); text-decoration: line-through;
 <li><strong>Test data:</strong> telemetry batch mein <code>"simulated": true</code> ho (simulator yehi bhejta hai) to incident par <strong>[SIMULATED DATA]</strong> likha aata hai aur sprinklers wohi setting maante hain (<code>Alerts__AutoSprinklerOnSimulatedData</code>: demo mein <code>true</code>, production mein <code>false</code>).</li>
 <li>Reading ki had: -100 se <strong>1,000,000</strong> (1,000,000 ppm = 100%, physical maximum). Pehle 100,000 se upar ki reading chup-chaap rad ho jati thi; ab wo Critical alert banati hai.</li>
 <li><strong>Sensors</strong> page par table: reading, limit, halat (Normal / Warning / Alarm / Critical / Not reporting / Stale), aakhri update aur chhota graph (sparkline). Row par click = history.</li>
+<li>Admin <strong>+ Sensor</strong> se naya sensor add aur <strong>Delete</strong> se hataata hai, isi page par.</li>
 <li>Sensor naqshe par bhi lag sakte hain (editor ka "+ Sensor" tool, Chapter 9); icon ka rang live halat dikhata hai.</li>
 </ul>
 <h3 id="ch5-smart-sprinklers">Smart sprinklers</h3>
@@ -523,6 +526,7 @@ li.task:has(input:checked) { color: var(--muted); text-decoration: line-through;
 <li>Har sprinkler ka ek <strong>zone</strong> hai (Ground Floor - Lobby/B/C).</li>
 <li><strong>Auto mode:</strong> Alert engine khud ON kar sakta hai.</li>
 <li><strong>Manual mode:</strong> sirf operator ON/OFF karta hai.</li>
+<li>Admin <strong>Sprinklers</strong> page par <strong>+ Sprinkler</strong> se add aur <strong>Delete</strong> karta hai (chalta hua sprinkler delete nahi hota).</li>
 <li><strong>Master switch:</strong> saare sprinklers ek click mein, pehle confirm dialog.</li>
 <li>Sprinkler khud OFF <strong>nahi</strong> hota. Aag bujhne ke baad operator OFF karta hai.</li>
 </ul>
@@ -716,7 +720,7 @@ li.task:has(input:checked) { color: var(--muted); text-decoration: line-through;
 </tr>
 </tbody>
 </table></div>
-<p>Har log mein <code>Simulated</code> column. Dashboard par SIMULATED aur ESTIMATE labels. Naya log SSE event <code>incidentLog</code> (<code>/api/events</code>) se foran screen par. Activity Log page ki "Saved history" mein type ke filters hain (FireMeasurement, SmokeMeasurement waghera).</p>
+<p>Har log mein <code>Simulated</code> column. Dashboard par SIMULATED aur ESTIMATE labels. Naya log SSE event <code>incidentLog</code> (<code>/api/events</code>) se foran screen par. Activity Log page ki "Saved history" mein incident aur type ke filters hain. Teen technical types (<code>FireMeasurement</code>, <code>SmokeMeasurement</code>, <code>SensorRecovered</code>) save hoti hain, graph mein kaam aati hain, lekin list mein nahi dikhtin.</p>
 <hr /></section><section class="chapter" data-ch="9"><h1 id="ch9">9. Floor Plans, Evacuation Raasta Aur Waqt</h1>
 <h3 id="ch9-naqsha-banana-floor-plans-page">Naqsha banana (Floor Plan → "Edit plan")</h3>
 <p>Naqsha dekhne ka page <code>/map</code> (sidebar: <strong>Floor Plan</strong>) hai; <strong>"Edit plan"</strong> editor kholta hai (<code>/floor-plans</code>).</p>
@@ -1067,43 +1071,41 @@ SmartSprinklers          Users ──1──* PushSubscriptions
 <thead><tr><th>Group</th><th>Page (link)</th><th>Kaam</th></tr></thead>
 <tbody>
 <tr><td rowspan="9"><strong>MONITORING</strong></td><td>Overview (<code>/</code>)</td><td>Building ka haal ek nazar mein</td></tr>
-<tr><td>Live Cameras (<code>/cameras</code>)</td><td>Camera tiles + AI boxes</td></tr>
+<tr><td>Live Cameras (<code>/cameras</code>)</td><td>Camera tiles + AI boxes; Admin: cameras add/edit/delete</td></tr>
 <tr><td>Floor Plan (<code>/map</code>; "Edit plan" = <code>/floor-plans</code>)</td><td>Naqsha, raasta, fire risk, sensors</td></tr>
 <tr><td>Occupancy &amp; Heatmap (<code>/occupancy</code>, <strong>naya</strong>)</td><td>Kamre-wise log, exits par bheer</td></tr>
-<tr><td>Incidents (<code>/incidents</code>)</td><td>Laal badge = khule incidents</td></tr>
-<tr><td>Sensors (<code>/sensors</code>)</td><td>Sensor table aur history</td></tr>
-<tr><td>Sprinklers (<code>/sprinklers</code>)</td><td>Zones aur relays</td></tr>
-<tr><td>Activity Log (<code>/activity</code>)</td><td>Live event log</td></tr>
+<tr><td>Incidents (<code>/incidents</code>)</td><td>Sirf khule incidents, Resolve / False alarm. Laal badge = un ki ginti</td></tr>
+<tr><td>Sensors (<code>/sensors</code>)</td><td>Sensor table aur history; Admin: add/delete</td></tr>
+<tr><td>Sprinklers (<code>/sprinklers</code>)</td><td>Zones aur relays; Admin: add/delete</td></tr>
+<tr><td>Activity Log (<code>/activity</code>)</td><td>Live event log aur saare incidents ki history</td></tr>
 <tr><td>Reports &amp; Analytics (<code>/reports</code>)</td><td>Ginti, graphs, model accuracy</td></tr>
-<tr><td rowspan="3"><strong>CONFIGURATION</strong></td><td>AI Settings (<code>/ai</code>; hara/laal nuqta = AI service ka haal)</td><td>Models, sensitivity slider, test photo (Chapter 20)</td></tr>
+<tr><td rowspan="2"><strong>CONFIGURATION</strong></td><td>AI Settings (<code>/ai</code>; hara/laal nuqta = AI service ka haal)</td><td>Models, sensitivity slider, test photo (Chapter 20)</td></tr>
 <tr><td>Notifications (<code>/notifications</code>, <strong>naya</strong>)</td><td>"Notifications &amp; System Health"</td></tr>
-<tr><td>Settings (<code>/devices</code>, sirf Admin)</td><td>Cameras add/edit/delete</td></tr>
 </tbody>
 </table></div>
-<p><strong>Purane naam → naye naam:</strong> Dashboard → Overview; Cameras → Live Cameras; Building Map → Floor Plan; AI Service → AI Settings; Reports → Reports &amp; Analytics. System health AI page se <strong>Notifications</strong> par gaya. Alert channels aur Firebase panel bhi Notifications par hain (Settings par nahi). Kamron ki ginti aur exits ki bheer <strong>Occupancy &amp; Heatmap</strong> par hai (Floor Plan par nahi).</p>
+<p><strong>Purane naam → naye naam:</strong> Dashboard → Overview; Cameras → Live Cameras; Building Map → Floor Plan; AI Service → AI Settings; Reports → Reports &amp; Analytics. System health AI page se <strong>Notifications</strong> par gaya. Alert channels aur Firebase panel bhi Notifications par hain. Purana <strong>Settings</strong> (<code>/devices</code>) page ab nahi: ye link Live Cameras par le jata hai. Kamron ki ginti aur exits ki bheer <strong>Occupancy &amp; Heatmap</strong> par hai (Floor Plan par nahi).</p>
 <h3 id="ch12-header">Header bar (har page par)</h3>
 <p>Page ka title, Live/Connecting (live connection ka haal), ghari, status chip (jaise <strong>"ELEVATED RISK · 2 OPEN"</strong>, <strong>"CRITICAL ALERT"</strong>; AI band ho ya data purana ho to peela "degraded" chip: is ka matlab "aag nahi" nahi, balke "nigrani adhoori hai"), laal <strong>"Emergency dispatch"</strong> button, <strong>"Enable Alerts"</strong> (browser alerts), alarm ki awaaz band/chalu (incident khula ho to alarm lagatar bajta hai jab tak Resolve na ho), avatar + naam + role, <strong>Logout</strong>.</p>
 <h3 id="ch12-pages">Har page kya dikhata hai</h3>
 <div class="table-wrap"><table>
 <thead><tr><th>Page</th><th>Kya hai</th></tr></thead>
 <tbody>
-<tr><td><strong>Overview</strong></td><td>Building status banner (Building is Safe / Warning / Emergency + wajah + buttons), 4 cards (Cameras, Sensors, Sprinklers, Open Incidents) har ek par chip (OK / Degraded / Alert / Active / None), "Needs your attention" list, camera tiles (aag wale pehle, FIRE DETECTED banner)</td></tr>
-<tr><td><strong>Live Cameras</strong></td><td>Tiles par ghari aur LIVE / NO AI DATA; aag = solid laal box, dhuwan = dashed narangi box, insaan = hara. Aag/dhuwan mein bara FIRE/SMOKE DETECTED banner aur wo camera sab se pehle. Calibrated camera par aag ke waqt raasta video par (WAY OUT chip). Filters: All / Problems / CCTV / Drone. Camera par click = tafseel (IN DANGER ginti, aag ka size, "Open incident #" link)</td></tr>
+<tr><td><strong>Overview</strong></td><td>Building status banner (Building is Safe / Needs your attention / Emergency + wajah + buttons; band camera ya sensor bhi yahin), 4 cards (Cameras, Sensors, Sprinklers, Open Incidents) har ek par chip (OK / Degraded / Alert / Active / None), camera tiles (aag wale pehle, FIRE DETECTED banner)</td></tr>
+<tr><td><strong>Live Cameras</strong></td><td>Tiles par ghari aur LIVE / NO AI DATA; aag = solid laal box, dhuwan = dashed narangi box, insaan = hara. Aag/dhuwan mein bara FIRE/SMOKE DETECTED banner aur wo camera sab se pehle. Calibrated camera par aag ke waqt raasta video par (WAY OUT chip). Filters: All / Problems / CCTV / Drone. Camera par click = tafseel (IN DANGER ginti, aag ka size, "Open incident #" link). Admin: <strong>+ Camera</strong>, neeche "Edit or delete cameras" (Chapter 21)</td></tr>
 <tr><td><strong>Floor Plan</strong></td><td>Floor tabs, naqsha, camera ke nishaan, sensor icons (halat ka rang), insaanon ke nuqte, "People per room" aur "Fire risk" layers (checkbox), "Demo fire" checkbox. Point par click = GO TO banner ("via" ke saath), raasta, faasla, waqt, exits ka muqabla, rescue list. "Edit plan" = editor (Chapter 9)</td></tr>
 <tr><td><strong>Occupancy &amp; Heatmap</strong></td><td>Floor tabs, 4 cards (People seen now, Rooms with live data, Crowded rooms, Exits near capacity), jamni heatmap wala naqsha, "People per room" table (Live / Stale / Unknown, kabhi nakli 0 nahi) aur "Crowd at the exits" table (load, limit, halat, mashwara)</td></tr>
-<tr><td><strong>Incidents</strong> ("Incident Management")</td><td>Fire aur Smoke cards, incident list (severity chip, SMOKE tag, Resolve / False alarm), detail (aag ka size, dhuwan, log, waqt). History Activity Log page par hai. Link <code>/incidents?incident=&lt;id&gt;</code> seedha wohi incident kholta hai (push click)</td></tr>
-<tr><td><strong>Sensors</strong></td><td>Table: reading, limit, Normal/Warning/Alarm/Critical/Not reporting/Stale, aakhri update, sparkline; click = history</td></tr>
-<tr><td><strong>Sprinklers</strong></td><td>Zones aur relays (Auto/Manual). ⚠️ Relay ON karna <strong>asli action</strong> hai (hardware jura ho to pani chalega)</td></tr>
+<tr><td><strong>Incidents</strong> ("Incident Management")</td><td>Fire aur Smoke cards, <strong>khule</strong> incidents ki list (severity chip, SMOKE tag, Resolve / False alarm), detail (aag ka size, dhuwan, log, waqt). Band hone par list se hat jata hai; history Activity Log par rehti hai. Link <code>/incidents?incident=&lt;id&gt;</code> seedha wohi incident kholta hai (push click)</td></tr>
+<tr><td><strong>Sensors</strong></td><td>Table: reading, limit, Normal/Warning/Alarm/Critical/Not reporting/Stale, aakhri update, sparkline; click = history. Admin: <strong>+ Sensor</strong>, <strong>Delete</strong></td></tr>
+<tr><td><strong>Sprinklers</strong></td><td>Zones aur relays (Auto/Manual). Admin: <strong>+ Sprinkler</strong>, <strong>Delete</strong>. ⚠️ Relay ON karna <strong>asli action</strong> hai (hardware jura ho to pani chalega)</td></tr>
 <tr><td><strong>Activity Log</strong></td><td>Live event log, aur "Saved history" filters ke saath</td></tr>
 <tr><td><strong>Reports &amp; Analytics</strong></td><td>Date range (7/30 din, custom), totals, roz ka graph, severity aur source ke hisaab se (ab "Crowd" bhi), aur "Model accuracy" section (Chapter 18). Incidents ki ginti accuracy <strong>nahi</strong> hai</td></tr>
 <tr><td><strong>AI Settings</strong></td><td>Service ka haal, har model ka card "Detection threshold" slider ke saath, camera sources, "Test with a picture" (Chapter 20)</td></tr>
 <tr><td><strong>Notifications &amp; System Health</strong></td><td>Health cards (Database, Django Backend, AI Service, AI Models, Cameras, Sensors, Live Updates, Simulator) har 10 second <code>GET /api/system/health</code> se (asli, hardcoded nahi), "Show details"; alert channels table (Configured / Not configured / Disabled + wajah); "Push notifications on this browser (Firebase)" panel; "Recent notification activity". Har service ki latency: "Data Not Available"</td></tr>
-<tr><td><strong>Settings</strong> (Admin)</td><td>Cameras add/edit/delete (stream link, zone, format), Chapter 21</td></tr>
 </tbody>
 </table></div>
 <h3 id="ch12-screenshots">Tasveerein (simulated test data)</h3>
 <p><img alt="Overview page (simulated test data)" src="images/ui-overview.png" /></p>
-<p><em>Overview: status banner, 4 cards, "Needs your attention". Simulated test data.</em></p>
+<p><em>Overview: status banner, 4 cards, camera tiles. Simulated test data.</em></p>
 <p><img alt="Live Cameras page (simulated test data)" src="images/ui-cameras.png" /></p>
 <p><em>Live Cameras. Simulated test data.</em></p>
 <p><img alt="Activity Log page (simulated test data)" src="images/ui-activity.png" /></p>
@@ -1112,8 +1114,8 @@ SmartSprinklers          Users ──1──* PushSubscriptions
 <p><em>Reports &amp; Analytics. Simulated test data.</em></p>
 <p><img alt="Notifications and System Health page (simulated test data)" src="images/ui-notifications.png" /></p>
 <p><em>Notifications &amp; System Health: health cards, channels, Firebase panel. Simulated test data; channels is machine par configured nahi.</em></p>
-<p><img alt="Settings page: cameras (simulated test data)" src="images/ui-settings.png" /></p>
-<p><em>Settings (Admin): cameras. Simulated test data.</em></p>
+<p><img alt="Add camera form (example values)" src="images/ui-camera-form.png" /></p>
+<p><em>Live Cameras → + Camera (Admin). Misaal ke taur par bhara hua form.</em></p>
 <p><img alt="Emergency dispatch dialog (simulated test data)" src="images/ui-dispatch-dialog.png" /></p>
 <p><em>Emergency dispatch dialog. Simulated test data.</em></p>
 <p>Floor Plan, editor aur Occupancy ki tasveerein Chapter 9 mein, Incidents ki Chapter 8 mein, Sensors/Sprinklers ki Chapter 5 mein, AI Settings ki Chapter 20 mein hain.</p>
@@ -2107,7 +2109,8 @@ python export_onnx.py --exp yolox_tiny_dfire.py --ckpt best_ckpt.pth --out ..\mo
 </ul>
 <ul>
 <li><code>.env</code> na ho ya <code>Device__ApiKey</code> khali ho to script ruk kar batati hai. <code>-Simulator</code> ke saath <code>Device__SensorApiKey</code> bhi chahiye.</li>
-<li>AI service ko device key khud de deti hai, taake wo Settings page ke cameras utha sake.</li>
+<li>AI service ko device key khud de deti hai, taake wo Live Cameras page ke cameras utha sake.</li>
+<li><code>start.ps1</code> <strong>video converter</strong> (<code>ai-service\tools\video_relay.py</code>, port 8091) bhi khud chalata hai: ye RTSP cameras ki video browser mein dikhata hai.</li>
 <li>Script block ho to: <code>powershell -ExecutionPolicy Bypass -File .\start.ps1</code>.</li>
 </ul>
 <h3 id="ch21-ya-haath-se-4-windows">Ya haath se: 3 windows</h3>
@@ -2130,59 +2133,32 @@ cd &lt;project&gt;\sentinel-django
 <li>Swagger page ab nahi hai; API ki list Chapter 23 mein.</li>
 </ul>
 <p>Simulator ke options: <code>--base-url</code>, <code>--device-key</code> (AI key), <code>--sensor-key</code> (sensor key), <code>--ignite</code>, <code>--fps</code>, <code>--fire-probability</code>, <code>--telemetry-interval</code>.</p>
-<h3 id="ch21-apne-cameras-daalna-devices-page-admin">Apne cameras daalna: Settings page (Admin, <code>/devices</code>)</h3>
+<h3 id="ch21-apne-cameras-daalna-devices-page-admin">Apne cameras daalna: Live Cameras → + Camera (Admin)</h3>
 <p>Customer apne cameras <strong>khud</strong> dashboard se daalta hai, database chhedne ki zaroorat nahi:</p>
 <ol>
-<li><strong>Admin</strong> se login karein. Sidebar (CONFIGURATION) mein <strong>Settings</strong> aata hai (Operator ko nahi dikhta).</li>
+<li><strong>Admin</strong> se login karein. Sidebar → <strong>Live Cameras</strong> (Operator ko + Camera nahi dikhta).</li>
 <li><strong>+ Camera</strong> → bharein:</li>
 </ol>
 <div class="table-wrap"><table>
-<thead>
-<tr>
-<th>Field</th>
-<th>Kya likhein</th>
-<th>Misaal</th>
-</tr>
-</thead>
+<thead><tr><th>Field</th><th>Kya likhein</th></tr></thead>
 <tbody>
-<tr>
-<td><strong>Id</strong></td>
-<td>Chhota pakka naam (sirf letters, digits, - ya _). Baad mein nahi badalta</td>
-<td><code>cam-gate</code></td>
-</tr>
-<tr>
-<td><strong>Name</strong></td>
-<td>Screen par dikhne wala naam</td>
-<td>Main Gate</td>
-</tr>
-<tr>
-<td><strong>Type</strong></td>
-<td>CCTV ya Drone</td>
-<td>CCTV</td>
-</tr>
-<tr>
-<td><strong>Zone</strong></td>
-<td><strong>List se chunein</strong> (cameras, sensors aur sprinklers ke zone). Naya zone sirf pehli dafa, <strong>"Floor - Area"</strong> format mein (API <code>-</code> ke baghair zone wapas kar deti hai)</td>
-<td>First Floor - Kitchen</td>
-</tr>
-<tr>
-<td><strong>Stream link</strong></td>
-<td>Camera ka link. Khali = simulated feed</td>
-<td><code>rtsp://admin:pass@192.168.1.20/live</code></td>
-</tr>
-<tr>
-<td><strong>Browser video format</strong></td>
-<td>RTSP ke liye <strong>Simulated</strong> (browser RTSP nahi chala sakta; tile par AI boxes aate hain). MJPEG/HLS/MP4 link ho to wohi format</td>
-<td>Simulated</td>
-</tr>
+<tr><td><strong>Id</strong></td><td>Chhota pakka naam, jaise <code>cam-gate</code> (letters, digits, - ya _). Baad mein nahi badalta</td></tr>
+<tr><td><strong>Name</strong></td><td>Screen wala naam, jaise "Main Gate"</td></tr>
+<tr><td><strong>Type</strong></td><td>CCTV ya Drone</td></tr>
+<tr><td><strong>Area</strong></td><td><strong>List se chunein</strong>. Naya area sirf pehli dafa likhein, hamesha <strong>"Floor - Area"</strong>: jaise "First Floor - Kitchen" (beech mein <code>-</code> zaroori, warna Save nahi hoga)</td></tr>
+<tr><td><strong>Camera company</strong></td><td><strong>Imou / Dahua</strong> ya <strong>Hikvision</strong>: link khud ban jata hai. Doosri company ya apna link ho to <strong>Other: I have the link</strong></td></tr>
+<tr><td><strong>IP address</strong></td><td>Camera ka IP. Cameras recorder (NVR) se jure hon to <strong>NVR ka IP</strong> (sab cameras ka ek hi)</td></tr>
+<tr><td><strong>Password</strong></td><td>Camera/NVR ka password, ya sticker wala Safety Code</td></tr>
+<tr><td><strong>Camera number</strong></td><td>NVR par kaun sa camera: 1, 2, 3… NVR na ho to 1. <strong>Ghalat number = ghalat camera ki video</strong>, is liye Save ke baad tile dekh lein</td></tr>
 </tbody>
 </table></div>
+<p><strong>Other: I have the link</strong> chunein to do aur khane aate hain: <strong>Stream link</strong> (<code>rtsp://…</code>, <code>http://…/video</code>, ya khali = demo camera) aur <strong>Browser video format</strong> (MJPEG/HLS/MP4 link ho to wohi; RTSP ke liye <strong>Mjpeg</strong> = video bhi dikhe, <strong>Simulated</strong> = sirf AI ke dabbe).</p>
 <ol start="3">
-<li><strong>Save</strong>. Camera foran dashboard par aa jata hai. Edit aur Delete bhi yahin hain (purane incidents history mein rehte hain).</li>
+<li><strong>Save</strong>. Camera foran dashboard par aa jata hai. Edit aur Delete isi page ke neeche hain (purane incidents history mein rehte hain).</li>
 </ol>
-<p><strong>Password ki hifazat:</strong> dashboard par link <code>rtsp://***@192.168.1.20/live</code> dikhta hai. Poora link sirf AI service (device key) ko milta hai. Edit karte waqt <code>***</code> wala link waise hi chhod dein to purana password mehfooz rehta hai.</p>
+<p><strong>Password ki hifazat:</strong> dashboard par link <code>rtsp://***@192.168.1.20/live</code> dikhta hai. Poora link sirf AI service (device key) aur isi PC ke video converter ko milta hai. Edit karte waqt <code>***</code> wala link waise hi chhod dein to purana password mehfooz rehta hai.</p>
 <p><strong>API:</strong> <code>POST /api/cameras</code>, <code>PUT /api/cameras/{id}</code>, <code>DELETE /api/cameras/{id}</code> (sirf Admin).</p>
-<p><strong>Zone ki list (spelling ki galti khatam):</strong> Settings page aur Floor Plan editor ke "Linked camera/sensor zone" mein zone <strong>list se chuna</strong> jata hai. Is se "Ground Floor - Lobby" aur "ground floor-lobby" jaisi galti nahi hoti, jis se camera aur sprinkler aapas mein nahi jurte the.</p>
+<p><strong>Zone ki list (spelling ki galti khatam):</strong> Camera form aur Floor Plan editor ke "Linked camera/sensor zone" mein zone <strong>list se chuna</strong> jata hai. Is se "Ground Floor - Lobby" aur "ground floor-lobby" jaisi galti nahi hoti, jis se camera aur sprinkler aapas mein nahi jurte the.</p>
 <h3 id="ch21-zones-ke-naam-floor-area">Zones ke naam: "Floor - Area"</h3>
 <p>Demo zones ab <code>Ground Floor - Lobby</code>, <code>Ground Floor - Warehouse</code> aur <code>First Floor - Server Hall</code> hain (pehle Zone A/B/C the). Purana database ho to ek dafa, API band karke:</p>
 <pre><code class="language-powershell">sqlcmd -S localhost -E -C -d SentinelDb -i database\rename-zones.sql
@@ -2191,7 +2167,7 @@ cd &lt;project&gt;\sentinel-django
 <h3 id="ch21-ai-service-cameras-khud-api-se-leti-hai">AI service cameras khud API se leti hai</h3>
 <p>AI service har <strong>60 second</strong> mein API se poochti hai: "kaun se cameras hain, aur un ke links kya hain?"</p>
 <ul>
-<li>Settings page par link wala camera daala → AI service ek minute ke andar us ki video dekhna shuru kar deti hai.</li>
+<li>Live Cameras par link wala camera daala → AI service ek minute ke andar us ki video dekhna shuru kar deti hai.</li>
 <li>Camera delete kiya ya link badla → AI service ek minute ke andar use band ya dobara shuru kar deti hai.</li>
 <li><strong>Zaroori:</strong> AI service ko <code>SENTINEL_DEVICE_KEY</code> chahiye. <code>start.ps1</code> ye khud deti hai.</li>
 <li>Test kiya: link wala camera daala to AI ne bina <code>config.json</code> ke frames bheje aur incident bana. Camera delete kiya to 26 second mein band ho gaya.</li>
@@ -2512,7 +2488,7 @@ cd ..\ai-service; .\.venv\Scripts\python -m unittest discover -s tests
 </tr>
 <tr>
 <td>Pages</td>
-<td><code>/</code>, <code>/cameras</code>, <code>/map</code>, <code>/floor-plans</code>, <code>/occupancy</code>, <code>/incidents</code>, <code>/sensors</code>, <code>/sprinklers</code>, <code>/activity</code>, <code>/reports</code>, <code>/ai</code>, <code>/notifications</code>, <code>/devices</code></td>
+<td><code>/</code>, <code>/cameras</code>, <code>/map</code>, <code>/floor-plans</code>, <code>/occupancy</code>, <code>/incidents</code>, <code>/sensors</code>, <code>/sprinklers</code>, <code>/activity</code>, <code>/reports</code>, <code>/ai</code>, <code>/notifications</code>; <code>/devices</code> ab <code>/cameras</code> par le jata hai</td>
 <td>Login</td>
 <td>Dashboard ke pages (Chapter 12)</td>
 </tr>
@@ -2644,8 +2620,8 @@ cd ..\ai-service; .\.venv\Scripts\python -m unittest discover -s tests
 <td>AI Settings page (sensitivity slider, test photo)</td>
 </tr>
 <tr>
-<td><code>sentinel/templates/sentinel/devices.html</code>, <code>sentinel/forms.py</code></td>
-<td>Settings page (cameras, Admin)</td>
+<td><code>sentinel/templates/sentinel/_camera_form.html</code>, <code>sentinel/forms.py</code></td>
+<td>Camera, sensor aur sprinkler add karne ke forms (Admin)</td>
 </tr>
 <tr>
 <td><code>sentinel-django/schema/sentinel.sql</code></td>
@@ -2882,14 +2858,14 @@ cd ..\ai-service; .\.venv\Scripts\python -m unittest discover -s tests
 <tr>
 <td>1</td>
 <td><strong>Camera lost alert</strong></td>
-<td>✅ Ban gaya: 10 sec chup = alert, zone mein aag ho to High</td>
+<td>✅ Ban gaya: 10 sec chup = dashboard par alert (incident nahi)</td>
 <td>Asli camera ki bijli kaat kar test</td>
 </tr>
 <tr>
 <td>2</td>
 <td><strong>Asli CCTV camera</strong></td>
-<td>Sirf video file/photos</td>
-<td>RTSP camera live</td>
+<td>Asli RTSP camera (Imou, NVR) ki live video chali (Dec 2026)</td>
+<td>Asli aag par aur lambe arse ka test</td>
 </tr>
 <tr>
 <td>3</td>

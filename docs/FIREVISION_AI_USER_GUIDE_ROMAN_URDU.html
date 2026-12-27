@@ -131,7 +131,7 @@ li.task:has(input:checked) { color: var(--muted); text-decoration: line-through;
 <li><code>&lt;project&gt;</code> ka matlab hai project ka folder, jahan aap ne project rakha (misaal <code>C:\Users\&lt;aap ka naam&gt;\Desktop\Project</code>). Neeche ki commands isi folder mein chalti hain.</li>
 </ul>
 <blockquote>
-<p>ℹ️ <strong>Note (2026-11-04):</strong> dashboard ka <strong>naya design</strong> aa gaya hai (gehra rang, baen taraf menu). Page ke naam badle hain: Dashboard → <strong>Overview</strong>, Cameras → <strong>Live Cameras</strong>, Building Map → <strong>Floor Plan</strong>, AI Service → <strong>AI Settings</strong>, Reports → <strong>Reports &amp; Analytics</strong>. Do naye pages: <strong>Occupancy &amp; Heatmap</strong> aur <strong>Notifications</strong>. Is guide ki saari tasveerein naye dashboard ki hain aur <strong>nakli (simulated) test data</strong> dikhati hain, asli building nahi.</p>
+<p>ℹ️ <strong>Note (2026-11-04):</strong> dashboard ka <strong>naya design</strong> aa gaya hai (gehra rang, baen taraf menu). Page ke naam badle hain: Dashboard → <strong>Overview</strong>, Cameras → <strong>Live Cameras</strong>, Building Map → <strong>Floor Plan</strong>, AI Service → <strong>AI Settings</strong>, Reports → <strong>Reports &amp; Analytics</strong>. Do naye pages: <strong>Occupancy &amp; Heatmap</strong> aur <strong>Notifications</strong>. <strong>2026-12-28:</strong> alag Settings page khatam; cameras, sensors aur sprinklers apne apne page par add/delete hote hain; Incidents par sirf khule incidents, history Activity Log par. Is guide ki saari tasveerein naye dashboard ki hain aur <strong>nakli (simulated) test data</strong> dikhati hain, asli building nahi.</p>
 </blockquote>
 <h3 id="ch1-3-hifazati-usool-pehle-parh-lein">3 hifazati usool (pehle parh lein)</h3>
 <blockquote>
@@ -339,17 +339,16 @@ git pull
 </thead>
 <tbody>
 <tr><td rowspan="9"><strong>MONITORING</strong></td><td><strong>Overview</strong></td><td>Building ka haal ek nazar mein</td></tr>
-<tr><td><strong>Live Cameras</strong></td><td>Saare camera aur AI ke dabbe</td></tr>
+<tr><td><strong>Live Cameras</strong></td><td>Saare camera aur AI ke dabbe; Admin yahin camera add/edit/delete karta hai</td></tr>
 <tr><td><strong>Floor Plan</strong></td><td>Naqsha, sensors, log, aag ka risk, bahar nikalne ka raasta ("Edit plan" = naqsha banana)</td></tr>
 <tr><td><strong>Occupancy &amp; Heatmap</strong> (naya)</td><td>Har kamre mein kitne log, exits par bheer</td></tr>
-<tr><td><strong>Incidents</strong></td><td>Waqiaat; laal badge = kitne khule hain</td></tr>
+<tr><td><strong>Incidents</strong></td><td>Khule waqiaat, Resolve / False alarm; laal badge = kitne khule hain</td></tr>
 <tr><td><strong>Sensors</strong></td><td>Garmi/dhuwan sensors ki readings</td></tr>
 <tr><td><strong>Sprinklers</strong></td><td>Sprinkler zones aur relays</td></tr>
-<tr><td><strong>Activity Log</strong></td><td>Har waqia live</td></tr>
+<tr><td><strong>Activity Log</strong></td><td>Har waqia live, aur saare incidents ki history</td></tr>
 <tr><td><strong>Reports &amp; Analytics</strong></td><td>Ginti, graph, aur AI model ki accuracy</td></tr>
-<tr><td rowspan="3"><strong>CONFIGURATION</strong></td><td><strong>AI Settings</strong></td><td>AI ka haal (hara/laal nukta), sensitivity slider, photo test</td></tr>
+<tr><td rowspan="2"><strong>CONFIGURATION</strong></td><td><strong>AI Settings</strong></td><td>AI ka haal (hara/laal nukta), sensitivity slider, photo test</td></tr>
 <tr><td><strong>Notifications</strong> (naya)</td><td>System health, alert channels, Firebase push</td></tr>
-<tr><td><strong>Settings</strong> (sirf Admin)</td><td>Cameras add/edit/delete</td></tr>
 </tbody>
 </table></div>
 <h3 id="ch9-header">Upar ki patti (header, har page par)</h3>
@@ -369,26 +368,28 @@ git pull
 </tbody>
 </table></div>
 <h3 id="ch9-pages">Har page kya dikhata hai</h3>
-<p><strong>Overview:</strong> upar banner (<strong>Building is Safe</strong> / <strong>Warning</strong> / <strong>Emergency</strong> + wajah + buttons), 4 cards (Cameras, Sensors, Sprinklers, Open Incidents, har ek par chip OK / Degraded / Alert / Active / None), <strong>"Needs your attention"</strong> list, aur camera tiles (aag wala camera sab se pehle, bara <strong>FIRE DETECTED</strong> banner).</p>
-<p><strong>Live Cameras:</strong> har camera ki tile, <strong>LIVE</strong> ya <strong>NO AI DATA</strong>. AI ke dabbe: aag = <strong>bhara laal dabba</strong>, dhuwan = <strong>dashed narangi dabba</strong>, insaan = <strong>hara</strong>. Tile par ghari; aag/dhuwan mein bara laal <strong>FIRE DETECTED</strong> / narangi <strong>SMOKE DETECTED</strong> banner aur wo camera sab se pehle. Calibrated camera par aag ke waqt logon ka <strong>raasta video par hari line</strong> aur chip <strong>WAY OUT → EXIT</strong>. Filters: All / Problems / CCTV / Drone. Camera par click = tafseel (log, IN DANGER, aag ka size, <strong>Open incident #</strong> button).</p>
+<p><strong>Overview:</strong> upar banner (<strong>Building is Safe</strong> / <strong>Needs your attention</strong> / <strong>Emergency</strong> + wajah + buttons; band camera ya sensor bhi yahin), 4 cards (Cameras, Sensors, Sprinklers, Open Incidents, har ek par chip OK / Degraded / Alert / Active / None), aur camera tiles (aag wala camera sab se pehle, bara <strong>FIRE DETECTED</strong> banner).</p>
+<p><strong>Live Cameras:</strong> har camera ki tile, <strong>LIVE</strong> ya <strong>NO AI DATA</strong>. AI ke dabbe: aag = <strong>bhara laal dabba</strong>, dhuwan = <strong>dashed narangi dabba</strong>, insaan = <strong>hara</strong>. Tile par ghari; aag/dhuwan mein bara laal <strong>FIRE DETECTED</strong> / narangi <strong>SMOKE DETECTED</strong> banner aur wo camera sab se pehle. Calibrated camera par aag ke waqt logon ka <strong>raasta video par hari line</strong> aur chip <strong>WAY OUT → EXIT</strong>. Filters: All / Problems / CCTV / Drone. Camera par click = tafseel (log, IN DANGER, aag ka size, <strong>Open incident #</strong> button). Admin: <strong>+ Camera</strong> se naya camera (company, IP, password, camera number), neeche <strong>Edit</strong> / <strong>Delete</strong>.</p>
 <p><img alt="Camera tile with the way out" src="images/ui-camera-way-out.png" /></p>
 <p><em>Tasveer: camera tile par raasta, simulated test data.</em></p>
 <p><img alt="Live Cameras page" src="images/ui-cameras.png" /></p>
 <p><em>Tasveer: Live Cameras, simulated test data.</em></p>
+<p><img alt="Add camera form" src="images/ui-camera-form.png" /></p>
+<p><em>Tasveer: + Camera form (Admin), misaal ke taur par bhara hua.</em></p>
 <p><strong>Floor Plan:</strong> upar <strong>floor tabs</strong> (har floor ka button), naqsha, camera ke nishan, sensor icons (hara Online, peela Warning, gray Stale/Offline, laal Active alert), insaan ke nuqte, aur do checkbox layers: <strong>People per room</strong> aur <strong>Fire risk</strong>. Naqshe par click = bahar nikalne ka raasta: bara banner (<strong>GO TO EAST</strong> · faasla · waqt · "via" kamron ke naam), exits ka muqabla, rescue list. <strong>Demo fire</strong> checkbox = farzi aag/dhuwan ki mashq (kuch save nahi hota). <strong>Edit plan</strong> = editor.</p>
 <p><img alt="Floor Plan page with route and fire risk" src="images/ui-floor-plan.png" /></p>
 <p><em>Tasveer: Floor Plan, raasta aur fire risk layer, simulated test data.</em></p>
 <p><strong>Occupancy &amp; Heatmap</strong> (naya): upar floor tabs, 4 cards (People seen now, Rooms with live data, Crowded rooms, Exits near capacity), naqsha jamni (purple) <strong>log-per-kamra heatmap</strong> ke saath (yahan fire risk layer shuru mein band), <strong>"People per room"</strong> table (Live / Stale / Unknown; data na ho to jhoota 0 <strong>nahi</strong>, "Unknown"), aur <strong>"Crowd at the exits"</strong> table (har exit ki taraf kitne log, limit, haal, mashwara jaise "Send people to exit 'X'" ya "No safe alternative route").</p>
 <p><img alt="Occupancy and Heatmap page" src="images/ui-occupancy.png" /></p>
 <p><em>Tasveer: Occupancy &amp; Heatmap, simulated test data.</em></p>
-<p><strong>Incidents</strong> (title "Incident Management"): Fire aur Smoke cards, incidents ki list (severity chip, <strong>SMOKE</strong> tag, <strong>Resolve</strong> / <strong>False alarm</strong>), incident ki tafseel (aag ka size, dhuwan, log, waqt). History <strong>Activity Log</strong> page par hai.</p>
+<p><strong>Incidents</strong> (title "Incident Management"): Fire aur Smoke cards, <strong>khule</strong> incidents ki list (severity chip, <strong>SMOKE</strong> tag, <strong>Resolve</strong> / <strong>False alarm</strong>), incident ki tafseel (aag ka size, dhuwan, log, waqt). Resolve ya False alarm dabate hi incident list se hat jata hai; history <strong>Activity Log</strong> page par rehti hai.</p>
 <p><img alt="Incidents page" src="images/ui-incidents.png" /></p>
 <p><em>Tasveer: Incidents, simulated test data.</em></p>
-<p><strong>Sensors:</strong> table (reading, limit, Normal/Warning/Alarm/Critical/Not reporting/Stale, aakhri update, chhota graph); click = history.</p>
+<p><strong>Sensors:</strong> table (reading, limit, Normal/Warning/Alarm/Critical/Not reporting/Stale, aakhri update, chhota graph); click = history. Admin: <strong>+ Sensor</strong> aur <strong>Delete</strong>.</p>
 <p><img alt="Sensors page" src="images/ui-sensors.png" /></p>
-<p><strong>Sprinklers:</strong> zones aur relays (Auto/Manual). ⚠️ Relay on karna <strong>asli kaam</strong> hai (asli hardware jura ho to paani chalega).</p>
+<p><strong>Sprinklers:</strong> zones aur relays (Auto/Manual). Admin: <strong>+ Sprinkler</strong> aur <strong>Delete</strong>. ⚠️ Relay on karna <strong>asli kaam</strong> hai (asli hardware jura ho to paani chalega).</p>
 <p><img alt="Sprinklers page" src="images/ui-sprinklers.png" /></p>
-<p><strong>Activity Log:</strong> har waqia live, filters ke saath.</p>
+<p><strong>Activity Log:</strong> har waqia live, filters ke saath. Neeche <strong>Saved history</strong>: saare incidents (khule aur band) ka record; incident aur event type se chhantein.</p>
 <p><img alt="Activity Log page" src="images/ui-activity.png" /></p>
 <p><strong>Reports &amp; Analytics:</strong> din ki range (7/30 din, ya apni), kul ginti, har din ka graph, severity aur source ke hisaab (source mein ab <strong>Crowd</strong> bhi), aur <strong>"Model accuracy (offline evaluation against labelled images)"</strong>: precision, recall, F1, AP50, TP/FP/FN/TN. ⚠️ Incidents ki ginti accuracy <strong>nahi</strong> hai; accuracy sirf labelled photos par offline jaanch se aati hai.</p>
 <p><img alt="Reports page" src="images/ui-reports.png" /></p>
@@ -398,8 +399,6 @@ git pull
 <p><strong>Notifications</strong> ("Notifications &amp; System Health", naya): health cards (Database, Django Backend, AI Service, AI Models, Cameras, Sensors, Live Updates, Simulator; har 10 second taaza, <strong>Show details</strong>), alert channels table (Configured / Not configured / Disabled + wajah), <strong>"Push notifications on this browser (Firebase)"</strong> panel, aur <strong>"Recent notification activity"</strong>. Har service ki latency: "Data Not Available".</p>
 <p><img alt="Notifications and System Health page" src="images/ui-notifications.png" /></p>
 <p><em>Tasveer: Notifications &amp; System Health, simulated test data.</em></p>
-<p><strong>Settings</strong> (sirf Admin): cameras add/edit/delete (stream link, zone, format).</p>
-<p><img alt="Settings page (cameras)" src="images/ui-settings.png" /></p>
 <h3 id="ch9-phone">Phone par</h3>
 <p>Phone par menu chhupa hota hai: upar baen taraf <strong>☰</strong> dabayein, menu ek drawer ki tarah khulta hai. (Tablet ka layout abhi target nahi.)</p>
 <div class="table-wrap"><table>
@@ -428,10 +427,10 @@ git pull
 <li class="task"><input type="checkbox" data-task="7" aria-label="Ho gaya"> <strong>Sprinklers</strong>: Warehouse ke <strong>Auto</strong> sprinklers khud Active (demo setting mein simulated data par bhi; is project mein sirf database, koi asli hardware nahi).</li>
 </ul>
 <p><strong>Band karna:</strong> <code>.\stop.ps1</code>, phir simulator ke baghair <code>.\start.ps1</code>.</p>
-<p><strong>Camera lost check (simulator ke baghair chalane ke baad):</strong></p>
+<p><strong>Camera band hone ka check</strong> (AI chal rahi ho aur ek asli ya test camera juda ho; us ki cable nikalein ya test camera band karein):</p>
 <ul>
-<li class="task"><input type="checkbox" data-task="8" aria-label="Ho gaya"> ~10–12 second baad <strong>Incidents</strong> mein har nakli camera ke liye "Camera lost: no frames from … for 10 s".</li>
-<li class="task"><input type="checkbox" data-task="9" aria-label="Ho gaya"> Warehouse ke cameras (jahan aag thi) <strong>High</strong>, baqi <strong>Medium</strong>. Test ke baad sab <strong>Resolve</strong> kar dein.</li>
+<li class="task"><input type="checkbox" data-task="8" aria-label="Ho gaya"> ~10–12 second baad Overview ke banner mein <strong>Camera offline</strong>, camera ke naam ke saath.</li>
+<li class="task"><input type="checkbox" data-task="9" aria-label="Ho gaya"> <strong>Incidents</strong> mein koi naya incident <strong>nahi</strong> bana. Camera wapas jorein: alert khud hat jaye.</li>
 </ul>
 <hr /></section><section class="chapter" data-ch="11"><h1 id="ch11">11. Test 2: AI Settings (Photo Aur Sensitivity)</h1>
 <h3 id="ch11-a-photo">A. AI ko photo dikhana</h3>
@@ -629,31 +628,31 @@ git pull
 <hr /></section><section class="chapter" data-ch="17"><h1 id="ch17">17. Test 8: Incidents, History Aur Smoke</h1>
 <h3 id="ch17-a-history">A. Tafseel aur history</h3>
 <ol>
-<li>Sidebar → <strong>Incidents</strong> → kisi incident par click.</li>
+<li>Sidebar → <strong>Incidents</strong> → kisi khule incident par click.</li>
 </ol>
 <ul>
 <li class="task"><input type="checkbox" data-task="32" aria-label="Ho gaya"> Tafseel: aag ka size, dhuwan, log, waqt.</li>
-<li class="task"><input type="checkbox" data-task="33" aria-label="Ho gaya"> Sidebar → <strong>Activity Log</strong> → "Saved history" mein logs: <code>Opened</code>, <code>Escalated</code>, <code>FireMeasurement</code>, <code>SmokeMeasurement</code>, <code>PersonInDanger</code>, <code>EvacuationRoute</code>, <code>Notification</code>, <code>Resolved</code>; filter "All event types" se ek type chunein.</li>
+<li class="task"><input type="checkbox" data-task="33" aria-label="Ho gaya"> Sidebar → <strong>Activity Log</strong> → "Saved history" mein incident chunein: Opened, Escalated, Person in danger, Evacuation route, Resolved waghera; filter "All event types" se ek type chunein. Band incident sirf yahan milta hai, Incidents page par nahi.</li>
 </ul>
 <h3 id="ch17-b-smoke">B. Sirf dhuwan wala incident (naya)</h3>
 <p>Ab aag aur dhuwan <strong>alag alag</strong> incident khol sakte hain. Test ke liye repo ki video <code>ai-service\samples\fire-test.avi</code> AI ko camera ki tarah dein (Test 9, <code>config.json</code> wala tareeqa, <code>"source": "samples/fire-test.avi"</code>).</p>
 <ul>
-<li class="task"><input type="checkbox" data-task="34" aria-label="Ho gaya"> Sirf dhuwan dikhe to incident par narangi <strong>SMOKE</strong> tag, aur Incidents ke <strong>Smoke</strong> card mein ginti; history mein <code>SmokeMeasurement</code> (area %, confidence).</li>
+<li class="task"><input type="checkbox" data-task="34" aria-label="Ho gaya"> Sirf dhuwan dikhe to incident par narangi <strong>SMOKE</strong> tag, aur Incidents ke <strong>Smoke</strong> card mein ginti.</li>
 <li class="task"><input type="checkbox" data-task="35" aria-label="Ho gaya"> Ek hi camera par aag + dhuwan dono hon to <strong>ek hi</strong> incident (do nahi).</li>
 </ul>
 <p><strong>Yaad rakhein:</strong> false alarm rokne ke rules (threshold, 3-frame confirmation, tracking) wahi hain. Asli <strong>sunset, steam, vape, laal roshni</strong> wali video par test <strong>NAHI hua</strong>; aise manzar par galat alarm ho sakta hai.</p>
 <hr /></section><section class="chapter" data-ch="18"><h1 id="ch18">18. Test 9: AI Ko Video Se Camera Ki Tarah Chalana</h1>
-<h3 id="ch18-a-settings">Tareeqa A: Settings page se (Admin)</h3>
+<h3 id="ch18-a-settings">Tareeqa A: Live Cameras page se (Admin)</h3>
 <ol>
-<li>Sidebar → <strong>Settings</strong> → <strong>+ Camera</strong>.</li>
-<li>Id <code>cam-gate</code>, Name "Main Gate", Area list se, <strong>Stream link</strong> mein <code>rtsp://…</code> (ya <code>http://…</code>), format → <strong>Save</strong>.</li>
+<li>Sidebar → <strong>Live Cameras</strong> → <strong>+ Camera</strong>.</li>
+<li>Id <code>cam-gate</code>, Name "Main Gate", Area list se. <strong>Camera company</strong> chunein, phir IP, password aur camera number (link khud banta hai); ya <strong>Other: I have the link</strong> mein <code>rtsp://…</code> / <code>http://…</code> aur format → <strong>Save</strong>.</li>
 <li>AI service 1 minute ke andar camera khud uthati hai.</li>
 </ol>
 <ul>
 <li class="task"><input type="checkbox" data-task="36" aria-label="Ho gaya"> <strong>Live Cameras</strong> par "Main Gate" tile; <strong>AI Settings</strong> → camera sources mein <code>cam-gate</code> running.</li>
 <li class="task"><input type="checkbox" data-task="37" aria-label="Ho gaya"> Camera delete karein: ~1 minute mein AI Settings se bhi hat jaye.</li>
 </ul>
-<p>Screen par link <code>rtsp://***@…</code> dikhta hai: password sirf AI service ko jata hai.</p>
+<p>Screen par link <code>rtsp://***@…</code> dikhta hai: password sirf AI service aur isi PC ke video converter ko jata hai.</p>
 <h3 id="ch18-b-config">Tareeqa B: <code>config.json</code> se (video file)</h3>
 <ol>
 <li><code>ai-service\config.example.json</code> ki copy banayein, naam <strong><code>config.json</code></strong>.</li>
@@ -674,7 +673,7 @@ git pull
 <li class="task"><input type="checkbox" data-task="38" aria-label="Ho gaya"> AI Settings → camera sources: <code>cam-warehouse · file · SIMULATED / TEST INPUT · running</code>.</li>
 <li class="task"><input type="checkbox" data-task="39" aria-label="Ho gaya"> Live Cameras par Warehouse camera par AI ke dabbe; aag/dhuwan <strong>3 frames</strong> lagatar dikhe to incident, <strong>SIMULATED</strong> label ke saath.</li>
 </ul>
-<p><strong>Yaad rakhein:</strong> video <strong>file</strong> hamesha SIMULATED maani jati hai. <strong>Asli CCTV/RTSP camera</strong> par test <strong>NAHI hua</strong>; jorne se pehle Safe Test Mode aur ijazat zaroori, aur camera ka password config mein nahi, environment variable mein rakhein.</p>
+<p><strong>Yaad rakhein:</strong> video <strong>file</strong> hamesha SIMULATED maani jati hai. Asli RTSP camera (Imou, NVR ke zariye) ki live video website par chala kar dekhi (Dec 2026). Asli aag par aur lambe arse ka test abhi <strong>NAHI hua</strong>. Asli camera jorne se pehle Safe Test Mode aur ijazat zaroori, aur camera ka password config mein nahi, environment variable mein rakhein.</p>
 <hr /></section><section class="chapter" data-ch="19"><h1 id="ch19">19. Test 10: Notifications &amp; System Health</h1>
 <h3 id="ch19-a-health">A. System health</h3>
 <ol>
@@ -733,7 +732,7 @@ cd ..\ai-service
 <pre><code class="language-powershell">.\.venv\Scripts\python tools\evaluate.py --data &lt;D-Fire\test folder&gt; --classes 0=Smoke,1=Fire --sweep 0.25,0.3,0.35,0.4,0.5 --out reports\meri-jaanch
 </code></pre>
 <p>✅ Threshold 0.40 par (4,306 labelled D-Fire test photos): Fire precision 0.982, recall 0.932, F1 0.956; Smoke precision 0.968, recall 0.923, F1 0.945. Nayi report <code>ai-service\reports\</code> mein ho to <strong>Reports &amp; Analytics → Model accuracy</strong> mein khud dikhti hai.</p>
-<p><strong>Kya test NAHI hua:</strong> asli CCTV/RTSP, asli sensors/relays, asli Twilio/WhatsApp/Telegram/Firebase/SMTP delivery, GSM hardware, asli sunset/steam/vape footage, tablet layout. Tests pass hona production ke liye tayyar hona <strong>nahi</strong>.</p>
+<p><strong>Kya test NAHI hua:</strong> asli CCTV asli aag par, asli sensors/relays, asli Twilio/WhatsApp/Telegram/Firebase/SMTP delivery, GSM hardware, asli sunset/steam/vape footage, tablet layout. Tests pass hona production ke liye tayyar hona <strong>nahi</strong>.</p>
 <hr /></section><section class="chapter" data-ch="21"><h1 id="ch21">21. Masle Aur Un Ka Hal</h1>
 <p>Install/start ke masle Chapter 5 ki table mein hain. Roz ke masle:</p>
 <div class="table-wrap"><table>
@@ -781,7 +780,7 @@ cd ..\ai-service
 <tr><td>5</td><td><code>.\start.ps1</code> "Sentinel is running", login, header "Live"</td><td>5, 8</td><td></td><td></td></tr>
 <tr><td>6</td><td>Safe Test Mode on</td><td>6</td><td></td><td></td></tr>
 <tr><td>7</td><td>Sidebar ke saare pages khule (phone par ☰ bhi)</td><td>9</td><td></td><td></td></tr>
-<tr><td>8</td><td>Simulator: Warehouse mein aag, CRITICAL, incident, sprinklers khud; baad mein "Camera lost"</td><td>10</td><td></td><td></td></tr>
+<tr><td>8</td><td>Simulator: Warehouse mein aag, CRITICAL, incident, sprinklers khud; camera band ho to "Camera offline" alert</td><td>10</td><td></td><td></td></tr>
 <tr><td>9</td><td>AI Settings: aag photo par dabba, bina aag par nahi</td><td>11</td><td></td><td></td></tr>
 <tr><td>10</td><td>AI Settings: slider Apply, SettingChanged log, restart ke baad bhi; wapas 0.40</td><td>11</td><td></td><td></td></tr>
 <tr><td>11</td><td>Sensor 50 = Warning, 60 = High, 75 = Critical</td><td>12</td><td></td><td></td></tr>
@@ -793,7 +792,7 @@ cd ..\ai-service
 <tr><td>17</td><td>Occupancy: Live/Stale/Unknown, jamni heatmap</td><td>16</td><td></td><td></td></tr>
 <tr><td>18</td><td>Crowd limit: Crowd incident khula aur khud resolve hua</td><td>16</td><td></td><td></td></tr>
 <tr><td>19</td><td>Incident history logs; smoke incident par SMOKE tag</td><td>17</td><td></td><td></td></tr>
-<tr><td>20</td><td>AI video camera: SIMULATED incident; Settings se camera add/delete</td><td>18</td><td></td><td></td></tr>
+<tr><td>20</td><td>AI video camera: SIMULATED incident; Live Cameras se camera add/delete</td><td>18</td><td></td><td></td></tr>
 <tr><td>21</td><td>Notifications: health cards, alert channels, Firebase panel</td><td>19</td><td></td><td></td></tr>
 <tr><td>22</td><td>Automatic tests: Django 288, AI 57, browser 31, lifecycle 18 pass</td><td>20</td><td></td><td></td></tr>
 <tr><td>23</td><td>Safe Test Mode <strong>band</strong> kiya (<code>#</code> hataye), stop/start</td><td>6</td><td></td><td></td></tr>

@@ -2,7 +2,7 @@
 
 Usage (in ai-service):  .\\.venv\\Scripts\\python tools\\mjpeg_camera.py 0             laptop webcam
                         .\\.venv\\Scripts\\python tools\\mjpeg_camera.py demo.mp4      video file, plays in a loop
-Then on the Devices page add a camera with Stream link http://127.0.0.1:8090/video and format Mjpeg:
+Then on the Live Cameras page (+ Camera, "Other: I have the link") add a camera with Stream link http://127.0.0.1:8090/video and format Mjpeg:
 the dashboard shows the video and the AI service analyses the same live frames.
 """
 import argparse

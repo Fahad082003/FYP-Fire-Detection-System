@@ -110,7 +110,7 @@ li.task:has(input:checked) { color: var(--muted); text-decoration: line-through;
       <h1>FIREVISION AI</h1>
       <p>Asli CCTV camera, smoke/temperature sensor, sprinkler relay, aur alerts (SMS, WhatsApp, Email, Web Push, Firebase; aur <em>Optional / Legacy</em>, current scope se bahar: GSM modem, Telegram) ko system se kaise jorein: kya chahiye, kahan se milega, kaun si setting kahan likhni hai, aur kaise check karein ke kaam kar raha hai.</p>
       <p><strong>Update: 2026-11-04.</strong> Asli hardware aur asli message delivery (Twilio, WhatsApp, Telegram, Firebase, SMTP, GSM modem) <strong>test nahi hui</strong>; sirf automated tests (fake providers) se check hua hai.</p>
-      <div class="stats"><div><b>RTSP</b>IP camera Settings page se</div><div><b>ESP32</b>Sensor aur relay, device key se</div><div><b>5 + 2 channels</b>SMS, WhatsApp, Email, Push, Firebase · optional/legacy: GSM, Telegram</div><div><b>Checklist</b>Tick karein, progress yaad rahe</div></div>
+      <div class="stats"><div><b>RTSP</b>IP camera Live Cameras page se</div><div><b>ESP32</b>Sensor aur relay, device key se</div><div><b>5 + 2 channels</b>SMS, WhatsApp, Email, Push, Firebase · optional/legacy: GSM, Telegram</div><div><b>Checklist</b>Tick karein, progress yaad rahe</div></div>
       <div id="progress" class="progress hidden"><span></span><i><b></b></i><button class="icon" id="reset">Ticks saaf karein</button></div>
     </div>
     <p class="part-label">A · Shuru</p><section class="chapter" data-ch="1"><h1 id="ch1">1. Ye Guide Kya Hai?</h1>
@@ -131,12 +131,12 @@ li.task:has(input:checked) { color: var(--muted); text-decoration: line-through;
 <tr>
 <td><strong>CCTV / IP camera</strong></td>
 <td>Camera ka RTSP link → AI service video parhti hai</td>
-<td>Dashboard → <strong>Settings</strong> page (Admin)</td>
+<td>Dashboard → <strong>Live Cameras</strong> → <strong>+ Camera</strong> (Admin)</td>
 </tr>
 <tr>
 <td><strong>Camera browser mein dikhana</strong></td>
-<td>MJPEG ya HLS link (RTSP browser nahi chala sakta)</td>
-<td>Settings page → "Browser video format"</td>
+<td>RTSP video ko project ka apna converter MJPEG bana kar dikhata hai</td>
+<td>Kuch set nahi karna: <code>start.ps1</code> khud chalata hai</td>
 </tr>
 <tr>
 <td><strong>Smoke / temperature sensor</strong></td>
@@ -266,6 +266,7 @@ $env:SENTINEL_ALLOWED_HOSTS = 'localhost,127.0.0.1,192.168.1.10'
 </tr>
 </tbody>
 </table></div>
+<p>💡 Imou, Dahua aur Hikvision ke liye link <strong>khud banta hai</strong>: form mein sirf IP, password aur camera number likhna hai. Neeche ke links doosri company ya VLC mein check karne ke liye hain.</p>
 <p><strong>Aam RTSP links</strong> (company ke hisaab se, manual se pakka karein):</p>
 <div class="table-wrap"><table>
 <thead>
@@ -280,7 +281,7 @@ $env:SENTINEL_ALLOWED_HOSTS = 'localhost,127.0.0.1,192.168.1.10'
 <td><code>rtsp://user:pass@192.168.1.20:554/Streaming/Channels/101</code></td>
 </tr>
 <tr>
-<td>Dahua</td>
+<td>Imou / Dahua</td>
 <td><code>rtsp://user:pass@192.168.1.20:554/cam/realmonitor?channel=1&amp;subtype=0</code></td>
 </tr>
 <tr>
@@ -292,28 +293,27 @@ $env:SENTINEL_ALLOWED_HOSTS = 'localhost,127.0.0.1,192.168.1.10'
 <p><strong>Link check karein:</strong> VLC → Media → Open Network Stream → link daalein. Video chale to link sahi hai.</p>
 <h3 id="ch4-b-system-mein-daalna">B. System mein daalna</h3>
 <ol>
-<li>Admin login → sidebar CONFIGURATION → <strong>Settings</strong> → <strong>+ Camera</strong>.</li>
-<li>Id (<code>cam-kitchen</code>), Name ("Kitchen Camera"), Zone (<code>Ground Floor - Kitchen</code>).</li>
-<li><strong>Stream link:</strong> RTSP link.</li>
-<li><strong>Browser video format:</strong> <strong>Simulated</strong>. Browser RTSP nahi chala sakta, is liye tile par asli video nahi, sirf AI ke dabbe dikhenge (C dekhein).</li>
+<li>Admin login → sidebar → <strong>Live Cameras</strong> → <strong>+ Camera</strong>.</li>
+<li>Id (<code>cam-kitchen</code>), Name ("Kitchen Camera"), Area (<code>Ground Floor - Kitchen</code>).</li>
+<li><strong>Camera company:</strong> Imou / Dahua ya Hikvision → <strong>IP address</strong>, <strong>Password</strong>, <strong>Camera number</strong>. Cameras NVR se jure hon to <strong>NVR ka IP</strong> likhein, aur har camera ka number alag (1, 2, 3…).</li>
+<li>Doosri company: <strong>Other: I have the link</strong> → Stream link mein RTSP link, format <strong>Mjpeg</strong> (video bhi dikhe).</li>
 <li><strong>Save.</strong> AI service (jo <code>start.ps1</code> se device key ke saath chalti hai) <strong>1 minute ke andar</strong> camera utha leti hai.</li>
 </ol>
+<p><img alt="Add camera form" src="images/ui-camera-form.png" /></p>
+<p><em>+ Camera form, misaal ke taur par bhara hua.</em></p>
+<p><strong>Ghalat camera dikhe?</strong> Camera number ghalat hai. Live Cameras ke neeche <strong>Edit</strong> karein aur doosra number likh kar Save karein.</p>
 <p><strong>Check:</strong> dashboard → <strong>AI Settings</strong> page → "Camera sources" mein <code>cam-kitchen · stream · running</code>.</p>
 <blockquote>
-<p>🔒 Password dashboard par <code>rtsp://***@…</code> dikhta hai. Poora link sirf AI service ko jata hai. Database mein ye saaf likha hota hai, is liye database ka backup bhi hifazat se rakhein.</p>
+<p>🔒 Password dashboard par <code>rtsp://***@…</code> dikhta hai. Poora link sirf AI service aur isi PC ke video converter ko jata hai. Database mein ye saaf likha hota hai, is liye database ka backup bhi hifazat se rakhein.</p>
 </blockquote>
 <h3 id="ch4-c-tile-par-asli-video-bhi-dikhani-ho">C. Tile par asli video bhi dikhani ho</h3>
-<p>Browser <strong>MJPEG</strong> ya <strong>HLS</strong> chala sakta hai. RTSP ko badalne ke liye camera aur server ke beech ek converter chahiye, jaise <strong>go2rtc</strong> ya <strong>MediaMTX</strong> (free, open source; GitHub se download karein).</p>
-<ol>
-<li>Converter mein camera ka RTSP link daalein. Ye ek <strong>MJPEG</strong> (ya HLS) link deta hai, jo us ke web page par copy ho sakta hai.</li>
-<li>Settings page par camera <strong>Edit</strong> karein: Stream link = converter ka MJPEG link, format = <strong>Mjpeg</strong>.</li>
-<li>Ab tile par video aur AI dono <strong>usi ek link</strong> se chalte hain.</li>
+<p>Browser RTSP seedha nahi chala sakta. Is ke liye project mein <strong>apna converter</strong> hai (<code>ai-service\tools\video_relay.py</code>, port 8091): <code>start.ps1</code> ise khud chalata hai, alag se kuch download ya set nahi karna. Company, IP aur password se dale hue camera ki video khud dikhti hai.</p>
+<ul>
+<li>Camera pehli dafa kholne mein chand second lag sakte hain.</li>
+<li>Apna link (Other) diya ho to format <strong>Mjpeg</strong> rakhein; <strong>Simulated</strong> par sirf AI ke dabbe aate hain.</li>
 <li>Camera ko naqshe se <strong>calibrate</strong> bhi karein (Floor Plan → Edit plan → Camera calibration): phir aag ke waqt logon ka mehfooz raasta <strong>isi video par</strong> hari line ban kar aata hai. Calibration ke 4 kone jitne sahi, line utni sahi.</li>
-</ol>
-<blockquote>
-<p>ℹ️ Converter ka sahi link aur port us tool ke apne web page/README par dekhein. Hum ne go2rtc/MediaMTX ko is system ke saath test nahi kiya.</p>
-</blockquote>
-<p><strong>Test hua (19 Oct):</strong> hum ne apna test camera (<code>tools/mjpeg_camera.py</code>, MJPEG) camera page (ab <strong>Settings</strong>) par <strong>Mjpeg</strong> format se daala. Ye tasveer purane design ki hai. Edge mein tile par asli video chali aur AI ke dabbe track number ke saath aaye:</p>
+</ul>
+<p><strong>Test hua:</strong> asli Imou camera (NVR ke zariye) ki video website par chali (Dec 2026). Test camera (<code>tools/mjpeg_camera.py</code>, MJPEG) ki tile, project ki sample video aur AI ke dabbon ke saath:</p>
 <p><img alt="MJPEG camera ki live tile" src="images/live-mjpeg-tile.png" /></p>
 <blockquote>
 <p>💡 Dabbe sirf us tile par bante hain jo <strong>screen par nazar aa rahi ho</strong> (CPU bachane ke liye). Neeche wali tile par scroll karein to wo bhi LIVE ho jati hai.</p>
@@ -341,7 +341,7 @@ $env:SENTINEL_ALLOWED_HOSTS = 'localhost,127.0.0.1,192.168.1.10'
 </tr>
 <tr>
 <td>Bijli ke liye <strong>UPS/PoE</strong></td>
-<td>Aag mein bijli jaye to camera band, "Camera lost" alert aata hai</td>
+<td>Aag mein bijli jaye to camera band, dashboard par "Camera offline" alert aata hai</td>
 </tr>
 <tr>
 <td>Har camera ke baad <strong>calibration</strong></td>
@@ -407,37 +407,32 @@ $env:SENTINEL_ALLOWED_HOSTS = 'localhost,127.0.0.1,192.168.1.10'
 </tr>
 </tbody>
 </table></div>
-<h3 id="ch5-b-sensor-ko-system-mein-register-karna-sql-ek-dafa">B. Sensor ko system mein register karna (SQL, ek dafa)</h3>
-<p><strong>Sensors</strong> page sensors ko sirf <strong>dikhata</strong> hai; naya sensor banane ka form abhi nahi hai, is liye database mein daalein (<strong>API band karke</strong>, ya chalti mein bhi chalega). Phir dashboard <strong>reload</strong> karein:</p>
-<pre><code class="language-sql">INSERT INTO SensorNodes (Id, Type, CurrentValue, Threshold, LocationZone, UpdatedAt) VALUES
-  (N'smoke-kitchen1', N'Smoke',       0,  300, N'Ground Floor - Kitchen', SYSUTCDATETIME()),
-  (N'temp-kitchen1',  N'Temperature', 25, 57,  N'Ground Floor - Kitchen', SYSUTCDATETIME());
-</code></pre>
-<p>Chalane ka tareeqa (file mein save karke):</p>
-<pre><code class="language-powershell">sqlcmd -S localhost -E -C -d SentinelDb -i sensors.sql
-</code></pre>
+<h3 id="ch5-b-sensor-ko-system-mein-register-karna-sql-ek-dafa">B. Sensor ko system mein register karna (ek dafa)</h3>
+<p>Admin login → <strong>Sensors</strong> → <strong>+ Sensor</strong> → neeche wale khane bharein → <strong>Add sensor</strong>. SQL ki zaroorat nahi. Hataana ho to usi page par <strong>Delete</strong>.</p>
+<p><img alt="Add sensor form" src="images/ui-sensor-form.png" /></p>
+<p><em>+ Sensor form.</em></p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
-<th>Column</th>
+<th>Khana</th>
 <th>Matlab</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><code>Id</code></td>
-<td>Sensor ka pakka naam; ESP32 yahi bhejega</td>
+<td>Sensor ka pakka naam, jaise <code>smoke-kitchen1</code>; ESP32 yahi bhejega</td>
 </tr>
 <tr>
 <td><code>Type</code></td>
-<td><code>Smoke</code> (ppm) ya <code>Temperature</code> (°C), bilkul isi spelling mein</td>
+<td><code>Smoke</code> (ppm) ya <code>Temperature</code> (°C)</td>
 </tr>
 <tr>
-<td><code>Threshold</code></td>
+<td><code>Limit</code></td>
 <td>Alarm ki had. Smoke 300 ppm, temperature 57 °C (sprinkler bulb ka standard)</td>
 </tr>
 <tr>
-<td><code>LocationZone</code></td>
+<td><code>Where (zone)</code></td>
 <td>Camera aur sprinkler wala <strong>wahi</strong> zone</td>
 </tr>
 </tbody>
@@ -498,7 +493,7 @@ void loop() {
 <ol>
 <li>Sidebar → <strong>Floor Plan</strong> → <strong>Edit plan</strong>.</li>
 <li>Toolbar mein <strong>+ Sensor</strong> dabayein, phir naqshe par wahan click karein jahan sensor laga hai.</li>
-<li>Side panel mein <strong>Sensor</strong> list se sensor chunein. Marker ka naam = <strong>sensor id</strong> (jaise <code>smoke-kitchen1</code>), bilkul wahi jo SQL mein hai.</li>
+<li>Side panel mein <strong>Sensor</strong> list se sensor chunein. Marker ka naam = <strong>sensor id</strong> (jaise <code>smoke-kitchen1</code>), bilkul wahi jo Sensors page par hai.</li>
 <li>Plan <strong>save</strong> karein. Yahan sirf <strong>jagah</strong> save hoti hai.</li>
 </ol>
 <p><strong>Floor Plan</strong> par sensor ka icon apni <strong>live reading</strong> se rang badalta hai: Online = hara, Warning = peela, Stale/Offline = grey, Active alert = laal.</p>
@@ -515,10 +510,8 @@ Header: X-Device-Key: &lt;Device__SensorApiKey&gt;
 <blockquote>
 <p>✅ Hum ne asli API par test kiya: smoke 350 bheja (had 300), aur <code>spr-kitchen1</code> khud <code>isActive: true</code> ho gaya.</p>
 </blockquote>
-<h3 id="ch6-b-sprinkler-register-karna-sql-ek-dafa">B. Sprinkler register karna (SQL, ek dafa)</h3>
-<pre><code class="language-sql">INSERT INTO SmartSprinklers (Id, Zone, IsActive, Mode, UpdatedAt) VALUES
-  (N'spr-kitchen1', N'Ground Floor - Kitchen', 0, N'Auto', SYSUTCDATETIME());
-</code></pre>
+<h3 id="ch6-b-sprinkler-register-karna-sql-ek-dafa">B. Sprinkler register karna (ek dafa)</h3>
+<p>Admin login → <strong>Sprinklers</strong> → <strong>+ Sprinkler</strong> → Id (<code>spr-kitchen1</code>), Zone (<code>Ground Floor - Kitchen</code>), Mode → Save. Hataana ho to usi page par <strong>Delete</strong> (pehle OFF karein).</p>
 <ul>
 <li><code>Mode</code>: <strong><code>Auto</code></strong> = aag par system khud chalaye, <strong><code>Manual</code></strong> = sirf operator.</li>
 <li>Dashboard par baad mein badal sakte hain.</li>
@@ -830,7 +823,7 @@ Notifications__Fcm__VapidKey=B................................
 <li class="task"><input type="checkbox" data-task="2" aria-label="Ho gaya"> Zone ke naam tay ("Manzil - Jagah")</li>
 <li class="task"><input type="checkbox" data-task="3" aria-label="Ho gaya"> <code>.\start.ps1</code>: Django aur AI models ready</li>
 <li class="task"><input type="checkbox" data-task="4" aria-label="Ho gaya"> Camera ka RTSP link VLC mein chala</li>
-<li class="task"><input type="checkbox" data-task="5" aria-label="Ho gaya"> Settings par camera daala → AI Settings page par <code>running</code></li>
+<li class="task"><input type="checkbox" data-task="5" aria-label="Ho gaya"> Live Cameras par camera daala → AI Settings page par <code>running</code></li>
 <li class="task"><input type="checkbox" data-task="6" aria-label="Ho gaya"> Floor Plan → Edit plan: naqsha + camera calibration</li>
 <li class="task"><input type="checkbox" data-task="7" aria-label="Ho gaya"> Server network par (<code>--host 0.0.0.0 --port 5291</code>) + firewall → doosre device se <code>/health</code> ok</li>
 <li class="task"><input type="checkbox" data-task="8" aria-label="Ho gaya"> Sensors aur sprinkler SQL se daale → Sensors / Sprinklers page par nazar aaye</li>
@@ -892,7 +885,7 @@ Notifications__Fcm__VapidKey=B................................
 <tr>
 <td>Tile par video nahi, sirf dabbe</td>
 <td>Format Simulated ya RTSP</td>
-<td>Chapter 4C: converter + Mjpeg</td>
+<td>Chapter 4C: Edit → format <strong>Mjpeg</strong></td>
 </tr>
 <tr>
 <td>Aag par sprinkler nahi chala</td>
@@ -965,7 +958,7 @@ Notifications__Fcm__VapidKey=B................................
 <td>Chapter 11; Spam folder</td>
 </tr>
 <tr>
-<td>"Camera lost" alert</td>
+<td>"Camera offline" alert</td>
 <td>10 second frame nahi aaya</td>
 <td>Camera ki bijli/network; wapas aaye to Resolve</td>
 </tr>
