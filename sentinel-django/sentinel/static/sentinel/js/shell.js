@@ -103,6 +103,11 @@ function connect() {
   on('occupancy', (o) => live.emit('occupancy', o));
 }
 
+// The browser keeps a page you left in memory, with its stream open; it allows 6 connections per site, so after a few page
+// changes the next page would hang. Close it on leaving, and reopen it when "Back" shows the kept page again.
+addEventListener('pagehide', () => source?.close());
+addEventListener('pageshow', (e) => { if (e.persisted) connect(); });
+
 function applySnapshot(s) {
   live.loaded = true;
   live.cameras = s.cameras;
