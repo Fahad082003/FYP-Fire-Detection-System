@@ -15,6 +15,8 @@ from django.test import SimpleTestCase
 
 TOOLS = Path(__file__).resolve().parents[2] / "tools"
 sys.path.insert(0, str(TOOLS))
+import control  # noqa: E402
+import provision  # noqa: E402
 import setup_check  # noqa: E402
 import supervisor  # noqa: E402
 
@@ -28,14 +30,17 @@ class SetupCheckTests(SimpleTestCase):
         self.root = Path(tempfile.mkdtemp(prefix="sentinel-setup-"))
         self.addCleanup(shutil.rmtree, self.root, True)
 
-    def test_only_python_3_13_is_accepted(self):
-        self.assertIsNone(setup_check.check_python((3, 13, 1)))
-        message = setup_check.check_python((3, 12, 4))
-        self.assertIn("This is Python 3.12; Sentinel needs Python 3.13", message)
-        self.assertIn("https://www.python.org/downloads/windows/", message)
+    def test_python_3_10_to_3_14_x64_is_accepted(self):
+        for minor in range(10, 15):
+            self.assertIsNone(setup_check.check_python((3, minor, 1), "win-amd64"))
+        for version in ((3, 9, 13), (3, 15, 0)):
+            message = setup_check.check_python(version, "win-amd64")
+            self.assertIn(f"This is Python 3.{version[1]}; Sentinel supports Python 3.10 to 3.14", message)
+            self.assertIn("https://www.python.org/downloads/windows/", message)
+        self.assertIn("built for win32; Sentinel needs 64-bit", setup_check.check_python((3, 13, 1), "win32"))
 
     def test_a_missing_venv_is_created_only_after_a_yes_and_missing_packages_are_never_installed_without_one(self):
-        self.assertIn("ai-service\\.venv is missing. Create it: py -3.13 -m venv ai-service\\.venv",
+        self.assertIn(f"ai-service\\.venv is missing. Create it: py -{sys.version_info[0]}.{sys.version_info[1]} -m venv ai-service\\.venv",
                       setup_check.check_venv(self.root, "ai-service", ("json",), NO))
         self.assertFalse((self.root / "ai-service" / ".venv").exists())
         answers = []
@@ -51,7 +56,7 @@ class SetupCheckTests(SimpleTestCase):
         scripts = self.root / "sentinel-django" / ".venv" / "Scripts"
         scripts.mkdir(parents=True)
         shutil.copy(Path(sys.executable), scripts / "python.exe")  # the venv launcher without its pyvenv.cfg: it cannot start
-        self.assertIn("was made with a Python that no longer runs, not 3.13. Delete the sentinel-django\\.venv folder",
+        self.assertIn("was made with a Python that no longer runs, not a 64-bit Python 3.10 to 3.14. Run .\\setup.ps1",
                       setup_check.check_venv(self.root, "sentinel-django", ("json",), NO))
 
     def test_a_missing_env_is_copied_from_the_example_only_after_a_yes_and_never_overwritten(self):
@@ -79,23 +84,52 @@ class SetupCheckTests(SimpleTestCase):
         self.assertNotIn("same-Key-77", text)
         self.assertEqual(setup_check.check_env({"Jwt__SigningKey": "x" * 32, "Device__ApiKey": "a", "Device__SensorApiKey": ""}), [])
 
+    def test_a_wrong_version_and_a_package_that_does_not_load_are_named(self):
+        requirements = self.root / "requirements.txt"
+        requirements.write_text('Django==1.0\nno-such-package-xyz==1\nskipped-package==9; python_version < "3"\n')
+        broken = self.root / "broken_module.py"
+        broken.write_text("raise ImportError('DLL load failed while importing x')")
+        with mock.patch.dict(os.environ, {"PYTHONPATH": str(self.root)}):
+            text = "\n".join(setup_check.package_problems(Path(sys.executable), requirements, ("json", "broken_module")))
+        self.assertRegex(text, r"Django is [\d.]+, not ==1\.0")
+        self.assertIn("no-such-package-xyz is not installed", text)
+        self.assertNotIn("skipped-package", text)
+        self.assertIn("broken_module does not load (ImportError: DLL load failed", text)
+        self.assertIn("Visual C++ Redistributable", text)
+
+    def test_the_installed_packages_match_requirements_txt(self):
+        folder = supervisor.ROOT / "sentinel-django"
+        self.assertEqual(setup_check.package_problems(Path(sys.executable), folder / "requirements.txt", control.DJANGO_PACKAGES), [])
+
     def test_an_unavailable_database_is_explained_without_the_password(self):
         env = {"SENTINEL_NO_DOTENV": "1", "Jwt__SigningKey": "test-only-signing-key-0123456789abcdef",
                "ConnectionStrings__Sentinel": "Server=127.0.0.1,1;Database=test_unreachable;User Id=u;Password=Pw-never-shown-42;"
                                               "TrustServerCertificate=True"}
         with mock.patch.dict(os.environ, env):
             message = setup_check.check_database(supervisor.ROOT, ["Pw-never-shown-42"])
-        self.assertIn("Database unavailable (cannot connect (OperationalError))", message)
+        self.assertRegex(message, r"Database unavailable: cannot connect \(\w+\)")
         self.assertIn("services.msc", message)
-        self.assertIn(".\\database\\load.ps1 (it OVERWRITES a local SentinelDb", message)
         self.assertNotIn("Pw-never-shown-42", message)
 
-    def test_a_database_without_the_sentinel_tables_points_to_the_restore(self):
-        empty = subprocess.CompletedProcess([], 0, stdout="empty\n", stderr="")
-        with mock.patch.object(setup_check.subprocess, "run", return_value=empty):
-            self.assertIn("SentinelDb has no Sentinel tables", setup_check.check_database(self.root))
-        with mock.patch.object(setup_check.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout="tables\n")):
-            self.assertIsNone(setup_check.check_database(self.root))
+    def test_each_database_state_is_explained_and_only_a_complete_one_passes(self):
+        def check(**found):
+            with mock.patch.object(control, "service_problem", return_value=None), \
+                    mock.patch.object(control, "database_status", return_value={"database": "SentinelDb", **found}):
+                return setup_check.check_database(self.root)
+        self.assertIsNone(check(state="ready", missing=[], other=[]))
+        self.assertIn("is empty: it has no Sentinel tables", check(state="empty"))
+        self.assertIn(".\\database\\load.ps1 (it OVERWRITES a local SentinelDb", check(state="missing"))
+        partial = check(state="partial", missing=["FloorPlans", "CameraFeeds.Calibration"], other=[])
+        self.assertIn("only part of the Sentinel schema. Missing: FloorPlans, CameraFeeds.Calibration. Nothing was changed.", partial)
+        self.assertNotIn("load.ps1", partial)
+        self.assertIn("it has: Invoices", check(state="foreign", missing=[], other=["Invoices"]))
+
+    def test_a_missing_or_stopped_sql_server_service_is_named(self):
+        values = {"ConnectionStrings__Sentinel": "Server=localhost\\SQLEXPRESS;Database=SentinelDb"}
+        for state, text in ((None, "is not installed on this PC"), ("stopped", "MSSQL$SQLEXPRESS is stopped"), ("running", None)):
+            with mock.patch.object(provision, "service_state", return_value=state):
+                problem = control.service_problem(values)
+            self.assertIn(text, problem) if text else self.assertIsNone(problem)
 
     def test_a_missing_odbc_driver_is_named_with_its_download(self):
         with mock.patch.dict(os.environ, {"SENTINEL_ODBC_DRIVER": "No Such Driver 99"}):
@@ -134,34 +168,15 @@ class SetupCheckTests(SimpleTestCase):
 
 @unittest.skipUnless(os.name == "nt", "the setup is Windows-only")
 class SetupScriptTests(SimpleTestCase):
-    """The real setup.ps1, copied into an empty folder."""
+    """The real setup.ps1, copied into an empty folder. Only its first checks run: nothing is installed or changed."""
 
-    def run_setup(self, folder, path):
-        shutil.copy(supervisor.ROOT / "setup.ps1", folder / "setup.ps1")
-        powershell = Path(os.environ["SystemRoot"]) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
-        r = subprocess.run([str(powershell), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(folder / "setup.ps1")],
-                           capture_output=True, text=True, timeout=60, env={**os.environ, "PATH": path})
-        return r.returncode, r.stdout + r.stderr
-
-    def test_missing_checker_and_missing_python_are_explained(self):
+    def test_an_incomplete_project_folder_is_explained_before_anything_else(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
-            code, out = self.run_setup(folder, os.environ["PATH"])
-            self.assertEqual((code, "setup_check.py is missing" in out), (1, True), out)
-            (folder / "sentinel-django" / "tools").mkdir(parents=True)
-            (folder / "sentinel-django" / "tools" / "setup_check.py").write_text("")
-            system32 = str(Path(os.environ["SystemRoot"]) / "System32")  # no py launcher, no python: a PC without Python
-            code, out = self.run_setup(folder, system32)
-            self.assertEqual(code, 1, out)
-            self.assertIn("Python 3.13 was not found on this PC", out)
-            self.assertIn("https://www.python.org/downloads/windows/", out)
-
-    def test_the_checker_runs_with_python_3_13_and_its_exit_code_is_kept(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            folder = Path(tmp)
-            (folder / "sentinel-django" / "tools").mkdir(parents=True)
-            (folder / "sentinel-django" / "tools" / "setup_check.py").write_text(
-                "import sys; print('checker', '%d.%d' % sys.version_info[:2], sys.argv[1:]); sys.exit(7)")
-            code, out = self.run_setup(folder, os.environ["PATH"])
-            self.assertEqual(code, 7, out)
-            self.assertIn("checker 3.13 []", out)  # the script itself, no stray arguments
+            shutil.copy(supervisor.ROOT / "setup.ps1", folder / "setup.ps1")
+            powershell = Path(os.environ["SystemRoot"]) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+            r = subprocess.run([str(powershell), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(folder / "setup.ps1"),
+                                "-NoPause", "-NoStart"], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+            out = r.stdout + r.stderr
+            self.assertEqual((r.returncode, "setup_check.py is missing" in out), (1, True), out)
+            self.assertEqual([p.name for p in folder.iterdir()], ["setup.ps1"])

@@ -42,40 +42,45 @@ AI service / IoT gateway ──(X-Device-Key, REST)──► Django (uvicorn, :5
 
 ## Jaldi shuru karna (naya Windows PC)
 
-Pehle se chahiye:
-- Windows 10/11, **Python 3.13 64-bit** (`py` launcher ke saath)
-- **SQL Server 2022** (Developer ya Express); SQL Server Management Studio marzi
-- **ODBC Driver 18 for SQL Server**
-- Git (ya project ka zip)
-- Microsoft Edge aur Node.js sirf browser tests ke liye
+Sirf Windows 10/11 64-bit (x64), internet aur is PC ka administrator password chahiye. Baqi sab `setup.ps1` khud karta hai.
 
 ```powershell
-git clone git@github.com:Fahad082003/FYP-Fire-Detection-System.git   # ya project folder copy karein
+git clone https://github.com/Fahad082003/FYP-Fire-Detection-System.git   # ya project folder copy karein (ZIP ho to poori extract karein)
 cd FYP-Fire-Detection-System                                           # project folder mein PowerShell kholein
-.\setup.ps1
+powershell -ExecutionPolicy Bypass -File .\setup.ps1
 ```
 
-`setup.ps1` Python check karta hai, dono `.venv` bana kar requirements install karta hai (pehle poochta hai), ODBC check karta hai, `.env.example` se `.env` banata hai (pehle poochta hai), aur SQL Server aur model files check karta hai. Jab tak sab OK na ho, dobara chalayein. Scripts block hon to: `powershell -ExecutionPolicy Bypass -File .\setup.ps1`.
+PowerShell ko aam tareeqe se kholein (Run as administrator nahi). Jab kuch install karna ho to Windows ek dafa ijazat maangta hai: **Yes** dabayein.
 
-Phir `.env` mein bharein: `Jwt__SigningKey` (32+ characters), `Device__ApiKey`, `Device__SensorApiKey` (alag key), `Seed__AdminEmail`, `Seed__AdminPassword`, `ConnectionStrings__Sentinel`. Secrets kabhi commit na karein.
+`setup.ps1` kya karta hai (jo pehle se ho use nahi chherta):
 
-Database, do mein se ek:
+1. Python 3.10-3.14 (x64) dhoondta hai, 3.13 ko tarjeeh; na ho to 3.13 install karta hai.
+2. `.env` na ho to `.env.example` se banata hai, aur khali `Jwt__SigningKey`, `Device__ApiKey` aur `Device__SensorApiKey` bharta hai. Bhari hui value kabhi nahi badalta.
+3. Visual C++ runtime, ODBC Driver 18 aur SQL Server 2022 Express (`SQLEXPRESS`) mein se jo na ho install karta hai, aur SQL Server service chalata hai.
+4. Dono `.venv` aur unke packages.
+5. Database: na ho to banata hai; **bilkul khali** ho to tables banata hai (ek transaction mein); poora ho to haath nahi lagata; adhoora ya kisi aur ka ho to ruk kar batata hai. `load.ps1` kabhi nahi chalata.
+6. Users table khali ho aur `Seed__AdminPassword` khali ho to `.env` mein ek random password likhta hai.
+7. Sab kuch check karta hai (packages, database ki har table, AI models ka sha256), phir application chalata hai. Sirf setup chahiye to `-NoStart`.
 
-```powershell
-.\database\load.ps1     # shared copy restore karta hai (local SentinelDb OVERWRITE hota hai; SQL Server 2022+)
-# ya sirf bilkul khali naye database ke liye:
-sentinel-django\.venv\Scripts\python sentinel-django\manage.py create_schema
-```
+Beech mein ruk jaye to dobara chalayein: jahan zaroorat ho wahin se aage barhta hai.
+
+**Login:** `.env` Notepad mein kholein; email `Seed__AdminEmail` hai aur password `Seed__AdminPassword`. `.env` kisi ko na bhejein aur commit na karein: har PC apni `.env` khud banata hai.
+
+Doosre PC wala database chahiye to (optional): `.\database\load.ps1 -Server 'localhost\SQLEXPRESS'` (local `SentinelDb` **OVERWRITE** hota hai; pehle `.\stop.ps1`).
 
 Chalana aur band karna:
 
 ```powershell
 .\start.ps1              # supervisor window kholta hai, Django aur AI models ready hone tak intezar karta hai
 .\start.ps1 -Simulator   # saath mein nakli sensors/frames (aag ka demo)
-.\stop.ps1               # sab band
+.\stop.ps1               # sab band (SQL Server aur doosre Python programs ko nahi chherta)
 ```
 
-http://localhost:5291 kholein. `start.ps1` `.env` se `Device__ApiKey` parh kar AI service ko deta hai, aur `-Simulator` ke saath `Device__SensorApiKey` bhi (yeh khali ho to simulator start nahi hota). Purani guides ka `.\start.ps1 -Django` ab bhi chalta hai.
+Naye Windows par `.ps1` files aksar block hoti hain: tab `powershell -ExecutionPolicy Bypass -File .\start.ps1` aur `powershell -ExecutionPolicy Bypass -File .\stop.ps1` chalayein.
+
+http://localhost:5291 kholein. `start.ps1` `.env` se `Device__ApiKey` parh kar AI service ko deta hai, aur `-Simulator` ke saath `Device__SensorApiKey` bhi. Purani guides ka `.\start.ps1 -Django` ab bhi chalta hai.
+
+Test karne ka tareeqa (naya PC, aur woh PC jahan database pehle se hai): **[docs/SETUP_TESTING.md](docs/SETUP_TESTING.md)**.
 
 Marzi installs, **sirf** agar woh channel istemal karna ho:
 
@@ -106,7 +111,7 @@ cd ..
 .\start.ps1
 ```
 
-`Seed__AdminEmail` aur `Seed__AdminPassword` se login karein. Admin account server ke pehle start par banta hai, jab Users table khali ho (password khali ho to ek random password server window mein ek dafa print hota hai).
+`Seed__AdminEmail` aur `Seed__AdminPassword` se login karein. Admin account server ke pehle start par banta hai, jab Users table khali ho. `Seed__AdminPassword` bhara hona chahiye (setup.ps1 khud bharta hai): khali ho to `start.ps1` se chalne par admin nahi banta.
 - Admin **Settings** page par customer ke apne cameras add, edit aur delete karta hai. Stream passwords dashboard users ko `***` dikhte hain; asli link sirf AI service ko jata hai.
 - `SENTINEL_DEVICE_KEY` set ho to AI service har 60 s server se camera list dobara parhti hai, is liye naya camera ek minute ke andar analyse hone lagta hai.
 - IP camera ke baghair live test: `ai-service\tools\mjpeg_camera.py 0` laptop webcam (ya video file) ko MJPEG bana kar `http://127.0.0.1:8090/video` par deta hai; Settings page par format Mjpeg ke saath add karein.

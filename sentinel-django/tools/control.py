@@ -3,9 +3,10 @@
     sentinel-django\\.venv\\Scripts\\python sentinel-django\\tools\\control.py start [--simulator]
     sentinel-django\\.venv\\Scripts\\python sentinel-django\\tools\\control.py stop
 
-start: checks .env, the dependencies and the database (connect only, nothing is written), refuses a second start and a busy
-port, launches tools\\supervisor.py in its own window and waits until Django answers and the AI service says "ok". It only
-watches: restarts stay the supervisor's (its restart policy). Exit code 0 = ready (or already running).
+start: checks .env, both virtual environments, the SQL Server service, the database and all its tables (tools\\provision.py
+status: nothing is written), refuses a second start and a busy port, launches tools\\supervisor.py in its own window and waits
+until Django answers and the AI service says "ok". It only watches: restarts stay the supervisor's (its restart policy). Exit
+code 0 = ready (or already running).
 stop: asks the supervisor recorded in run\\supervisor.json to stop (its run\\stop file) and checks the ports are free. That
 supervisor counts only when its PID still has the recorded creation time; no other process is ever stopped.
 Nothing printed here contains a key or password: log lines shown are redacted. Standard library only.
@@ -21,13 +22,14 @@ import time
 import urllib.request
 from pathlib import Path
 
+import provision
 import supervisor as sv
 
 DJANGO_READY_SECONDS = 90
 AI_READY_SECONDS = 300  # model loading and warm-up on a slow CPU
 STOP_WAIT_SECONDS = 45  # the supervisor gives each child 10 s, then terminates it
 PORT_WAIT_SECONDS = 10
-DB_CHECK_SECONDS = 60
+DB_CHECK_SECONDS = 90  # provision.py itself waits up to 30 s for a SQL Server that is still starting
 WINDOW = 1  # SW_SHOWNORMAL: the supervisor window; tests hide it
 TAIL_LINES = 12
 DJANGO_PACKAGES = ("django", "rest_framework", "mssql", "pyodbc", "uvicorn")
@@ -36,22 +38,6 @@ AI_PACKAGES = ("numpy", "cv2", "onnxruntime")
 SECRET = re.compile(r"(?i)(\w*(?:password|pwd|key|token|secret)\s*[:=]\s*)[^\s;,'\"]+")
 PROCESS_TERMINATE = 0x0001
 sv._kernel32.TerminateProcess.argtypes = (sv.wintypes.HANDLE, sv.wintypes.UINT)
-
-# Connects with the server's own settings and prints only the error type: driver messages can name servers and users.
-DB_CHECK = """
-import os, sys
-os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
-import django
-try:
-    django.setup()
-    from django.db import connection
-except Exception as e:
-    sys.exit(f"configuration error ({type(e).__name__}: {e})")
-try:
-    connection.ensure_connection()
-except Exception as e:
-    sys.exit(f"cannot connect ({type(e).__name__})")
-"""
 
 
 def say(message: str) -> None:
@@ -88,27 +74,53 @@ def missing_packages(python: Path, packages) -> list[str]:
     return out.stdout.split() if out.returncode == 0 else [f"(python failed: exit code {out.returncode})"]
 
 
+def database_status(python: Path, root: Path = sv.ROOT) -> dict:
+    """provision.py status, run by the Django environment's Python. Reads only."""
+    try:
+        out = subprocess.run([str(python), str(Path(provision.__file__)), "status"], cwd=root, capture_output=True, text=True,
+                             timeout=DB_CHECK_SECONDS)
+    except subprocess.TimeoutExpired:
+        return {"state": "unavailable", "error": f"no answer within {DB_CHECK_SECONDS} s"}
+    try:
+        return json.loads(out.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        last = out.stderr.strip().splitlines()[-1:] or [f"exit code {out.returncode}"]
+        return {"state": "unavailable", "error": last[0]}
+
+
+def service_problem(values: dict) -> str | None:
+    """A SQL Server service on this PC that .env points to and that is missing or stopped."""
+    target = provision.sql_target(values)
+    if target["kind"] != "service":
+        return None  # LocalDB, a remote server or a port: only connecting can tell
+    state = provision.service_state(target["service"])
+    if state is None:
+        return (f"SQL Server instance '{target['instance']}' (service {target['service']}), named by {provision.CONNECTION} in .env, is "
+                "not installed on this PC. Run .\\setup.ps1.")
+    if state in ("stopped", "stopping", "paused", "pausing"):
+        return (f"The SQL Server service {target['service']} is {state}. Run .\\setup.ps1 (it starts it), or start it yourself: Win+R, "
+                f"services.msc, 'SQL Server ({target['instance']})', Start.")
+    return None
+
+
 def preflight(root: Path = sv.ROOT, secrets=()) -> str | None:
     """Why the start must not go ahead, from the checks that need nothing to run; None when they all pass."""
     if os.environ.get("SENTINEL_NO_DOTENV") != "1" and not (root / ".env").is_file():
-        return "No .env file in the project folder. Copy .env.example to .env and fill it in first (see the setup guide)."
+        return "No .env file in the project folder. Run .\\setup.ps1 first: it creates it."
     missing = [n for n in DJANGO_PACKAGES if importlib.util.find_spec(n) is None]
     if missing:
         return (f"Dependencies missing in sentinel-django\\.venv: {', '.join(missing)}. Install them: "
-                "sentinel-django\\.venv\\Scripts\\python -m pip install -r sentinel-django\\requirements.txt")
+                "sentinel-django\\.venv\\Scripts\\python -m pip install -r sentinel-django\\requirements.txt (or run .\\setup.ps1)")
     ai_python = root / "ai-service" / ".venv" / "Scripts" / "python.exe"
-    if ai_python.is_file() and (missing := missing_packages(ai_python, AI_PACKAGES)):
+    if not ai_python.is_file():
+        return "ai-service\\.venv is missing, so nothing could detect fire. Run .\\setup.ps1 first."
+    if missing := missing_packages(ai_python, AI_PACKAGES):
         return (f"Dependencies missing in ai-service\\.venv: {', '.join(missing)}. Install them: "
-                "ai-service\\.venv\\Scripts\\python -m pip install -r ai-service\\requirements.txt")
-    try:
-        db = subprocess.run([sys.executable, "-c", DB_CHECK], cwd=root / "sentinel-django", capture_output=True, text=True,
-                            timeout=DB_CHECK_SECONDS)
-    except subprocess.TimeoutExpired:
-        return f"Database unavailable: no answer within {DB_CHECK_SECONDS} s. Is SQL Server running?"
-    if db.returncode:
-        reason = redact(db.stderr.strip().splitlines()[-1] if db.stderr.strip() else f"exit code {db.returncode}", secrets)
-        return f"Database unavailable: {reason}. Is SQL Server running and ConnectionStrings__Sentinel in .env correct?"
-    return None
+                "ai-service\\.venv\\Scripts\\python -m pip install -r ai-service\\requirements.txt (or run .\\setup.ps1)")
+    if problem := service_problem(provision.read_env(root)):
+        return problem
+    problem = provision.explain(database_status(Path(sys.executable), root))
+    return redact(problem, secrets) if problem else None
 
 
 def running_supervisor(run_dir: Path) -> dict | None:
@@ -251,7 +263,13 @@ def start(launch: list[str], run_dir: Path, log_dir: Path, ports: list[int], dja
 def main(argv: list[str]) -> int:
     command = argv[1] if len(argv) > 1 else ""
     if command == "stop":
-        return stop(sv.ROOT / "run")
+        was_running = running_supervisor(sv.ROOT / "run") is not None
+        code = stop(sv.ROOT / "run")
+        ports = [sv.DJANGO_PORT, sv.ai_listen()[1]]
+        if not was_running and (busy := [p for p in ports if not sv.port_free(p)]):
+            say(f"NOTE: port(s) {busy} are used by a program that .\\start.ps1 did not start. It was not touched. To see which one: "
+                "netstat -ano | findstr :<port>")
+        return code
     if command != "start":
         say(__doc__)
         return 2

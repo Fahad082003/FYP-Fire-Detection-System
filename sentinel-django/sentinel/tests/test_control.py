@@ -239,6 +239,7 @@ class PreflightTests(SimpleTestCase):
         real = control.importlib.util.find_spec
         with mock.patch.object(control.importlib.util, "find_spec", lambda n: None if n == "uvicorn" else real(n)):
             self.assertIn("Dependencies missing in sentinel-django\\.venv: uvicorn", control.preflight(self.dir))
+        self.assertIn("ai-service\\.venv is missing", control.preflight(self.dir))
         ai = self.dir / "ai-service" / ".venv" / "Scripts"
         ai.mkdir(parents=True)
         shutil.copy(sys.executable, ai / "python.exe")  # a venv launcher without its pyvenv.cfg: a broken AI python
@@ -251,7 +252,7 @@ class PreflightTests(SimpleTestCase):
         env = {"SENTINEL_NO_DOTENV": "1", "Jwt__SigningKey": "test-only-signing-key-0123456789abcdef",
                "ConnectionStrings__Sentinel": "Server=127.0.0.1,1;Database=test_unreachable;User Id=u;Password=Pw-never-shown-42;"
                                               "TrustServerCertificate=True;Connect Timeout=3"}
-        with mock.patch.dict(os.environ, env):
+        with mock.patch.dict(os.environ, env), mock.patch.object(control, "missing_packages", return_value=[]):
             problem = control.preflight(control.sv.ROOT, secrets=["Pw-never-shown-42"])
         self.assertRegex(problem, r"^Database unavailable: cannot connect \(\w+\)\. Is SQL Server running")
         self.assertNotIn("Pw-never-shown-42", problem)
