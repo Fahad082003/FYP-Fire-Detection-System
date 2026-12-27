@@ -153,20 +153,16 @@ def main() -> int:
         camera.kill()
         took = until("AI reports the stream error", lambda: (ai_camera()[0] or {}).get("state") in ("error", "reconnecting"), 30)
         check("4. camera drop: AI health shows the camera not running (banner: CAMERA OFFLINE)", took is not None, f"{took:.1f} s" if took else "")
-        took = until("camera-lost incident", lambda: open_incidents("CameraLost"), 40)
-        check("   camera-lost incident raised by the watchdog", took is not None, f"{took:.1f} s after the disconnect" if took else "")
-        lost = open_incidents("CameraLost")
-        check("   ...at High severity, because a fire incident is open in its zone", bool(lost) and lost[0]["severity"] == "High",
-              lost[0]["severity"] if lost else "")
-        check("   database status Offline", camera_status() == "Offline")
+        took = until("silence -> Offline", lambda: camera_status() == "Offline", 40)
+        check("   the watchdog marks the camera Offline (an alert, no incident)", took is not None and not open_incidents("CameraLost"),
+              f"{took:.1f} s after the disconnect" if took else "")
 
         log("reconnecting the camera")
         camera.start()
         took = until("frames again -> Online", lambda: camera_status() == "Online", 60)
         check("5. reconnect: frames again and status Online", took is not None, f"{took:.1f} s" if took else "")
         still = {i["id"] for i in open_incidents()}
-        check("6. reconnect does not resolve the open fire incident or the camera-lost incident",
-              fire is not None and fire["id"] in still and bool(lost) and lost[0]["id"] in still)
+        check("6. reconnect does not resolve the open fire incident", fire is not None and fire["id"] in still)
 
         log("stopping the AI service")
         ai.kill()
@@ -174,7 +170,7 @@ def main() -> int:
         check("7. AI stopped: /api/ai/status online=false (banner: MONITORING DEGRADED / AI OFFLINE, never nominal)", took is not None,
               f"{took:.1f} s" if took else "")
         took = until("silence -> Offline", lambda: camera_status() == "Offline", 30)
-        check("   no frames without the AI: camera Offline again (camera-lost alarm path)", took is not None, f"{took:.1f} s" if took else "")
+        check("   no frames without the AI: camera Offline again (camera-lost alert path)", took is not None, f"{took:.1f} s" if took else "")
         log("restarting the AI service")
         ai.start()
         took = until("AI online and frames again", lambda: camera_status() == "Online" and api("GET", "/api/ai/status")[1]["online"], 150)
@@ -190,12 +186,11 @@ def main() -> int:
         django.start()
         wait_for(f"{API}/health", 60)
         restarted = time.monotonic()
-        took = until("camera-lost after restart", lambda: open_incidents("CameraLost"), 100, 1)
-        check("10. server restart while the camera is dead: camera-lost raised after the 60 s start-up grace",
+        took = until("Offline after restart", lambda: camera_status() == "Offline", 100, 1)
+        check("10. server restart while the camera is dead: camera Offline after the 60 s start-up grace",
               drained is not None and took is not None and took > 45,
               "AI never stopped posting within 30 s of the camera dying, so the restart could not be tested cleanly"
-              if drained is None else f"{took:.1f} s after the restart" if took is not None else "no camera-lost incident within 100 s")
-        check("    and the database status is Offline", camera_status() == "Offline")
+              if drained is None else f"{took:.1f} s after the restart" if took is not None else "not Offline within 100 s")
         camera.start()
         until("frames again", lambda: camera_status() == "Online", 60)
 

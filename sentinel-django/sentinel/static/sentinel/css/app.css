@@ -36,6 +36,8 @@ code, kbd, .mono { font-family: var(--font-mono); }
 .stack { display: flex; flex-direction: column; gap: 12px; } .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .grow { flex: 1; min-width: 0; } .right, .push-right { margin-left: auto; } .nowrap { white-space: nowrap; }
 .hidden { display: none !important; }
+/* Live Cameras, camera form: the easy fields or the link, by the chosen company */
+form:has([data-maker] option[value=""]:checked) .maker-easy, form:has([data-maker] option:not([value=""]):checked) .maker-link { display: none; }
 
 /* ---------------------------------------------------------------- building blocks: cards, buttons, inputs, chips */
 .panel { min-width: 0; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface-1); padding: 16px; }
@@ -411,3 +413,6 @@ table.incident-list td.empty { border-radius: var(--r-card); border: 1px solid v
 .evac-banner .evac-demo { align-self: flex-start; padding: 1px 6px; border-radius: var(--r-chip); background: #fff; color: #7f1d1d; font-size: 11px; font-weight: 800; opacity: 1; }
 .chip-go { background: #14532d; color: #bbf7d0; }
 .evac-banner .evac-via { font-size: 13px; font-weight: 600; }
+/* Sprinklers: the Admin's Delete button beside each one */
+.relay:has([data-delete]) { display: flex; align-items: center; gap: 8px; }
+.relay:has([data-delete]) .relay-pick { flex: 1; }

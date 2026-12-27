@@ -351,54 +351,37 @@ def _smoke_evidence(zone: str, now):
     return None
 
 
-# ---------------------------------------------------------------- camera health
+# ---------------------------------------------------------------- lost devices: an alert on the dashboard, never an incident
+def _fire_open(zone: str) -> bool:
+    return IncidentAlert.objects.filter(is_resolved=False, zone=zone, fire_detected=True).exists()
+
+
 def camera_lost(camera_id: str, silent_seconds: int | None) -> None:
     """silent_seconds None: a watched stream camera that never sent a first frame (wrong link, AI not reading it)."""
-    # services.delete_camera holds the same lock: the row cannot vanish between the lookup and the insert (FK violation).
-    with _lock_for(f"camera:{camera_id}"):
-        camera = CameraFeed.objects.filter(pk=camera_id).first()
-        if camera is None:
-            return
-        CameraFeed.objects.filter(pk=camera_id).update(status=CameraStatus.OFFLINE)
-        # Losing a camera matters most while there is a fire in its zone: that is when power cuts happen.
-        fire_open = IncidentAlert.objects.filter(is_resolved=False, zone=camera.location_zone, fire_detected=True).exists()
-        incident, action = upsert_incident(Draft(
-            IncidentSource.CAMERA_LOST, camera.location_zone, "High" if fire_open else "Medium",
-            (f"Camera lost: no frames from {camera.name} for {silent_seconds} s" if silent_seconds is not None
-             else f"Camera lost: no first frame from {camera.name}; check its stream link")
-            + (" while a fire incident is open in this zone" if fire_open else ""), camera_id=camera.id))
-    publish_incident(incident, action, emergency=False)
+    camera = CameraFeed.objects.filter(pk=camera_id).first()
+    if camera is None:
+        return
+    CameraFeed.objects.filter(pk=camera_id).update(status=CameraStatus.OFFLINE)
+    # Losing a camera matters most while there is a fire in its zone: that is when power cuts happen.
+    fire = _fire_open(camera.location_zone)
+    events.activity("critical" if fire else "warning", (
+        f"Camera lost: no frames from {camera.name} for {silent_seconds} s" if silent_seconds is not None
+        else f"Camera lost: no first frame from {camera.name}; check its stream link")
+        + (" while a fire incident is open in this zone" if fire else ""), camera.location_zone)
 
 
-# ---------------------------------------------------------------- sensor health
-def stale_episode(sensor) -> IncidentAlert | None:
-    """The sensor-lost incident of the current outage: one opened after the sensor's last valid reading."""
-    return (IncidentAlert.objects.filter(source=IncidentSource.SENSOR_LOST, sensor_id=sensor.id,
-                                         timestamp__gt=sensor.last_reading_at).order_by("-timestamp").first())
-
-
-def sensor_lost(sensor_id: str, now) -> None:
-    """One incident per outage of a sensor that has reported before. Never an emergency: no notification, no sprinkler."""
-    # services.ingest_reading holds the same lock: a reading cannot land between the staleness check and the insert.
-    with _lock_for(f"sensor:{sensor_id}"):
-        sensor = SensorNode.objects.filter(pk=sensor_id).first()
-        if sensor is None or sensor.last_reading_at is None or not is_stale(sensor, now) or stale_episode(sensor):
-            return
-        was_alarm = sensor_state(sensor) in ("Alarm", "Critical")  # went silent mid-alarm, e.g. burnt: keep it High
-        incident = IncidentAlert.objects.create(
-            source=IncidentSource.SENSOR_LOST, zone=sensor.location_zone, severity="High" if was_alarm else "Medium",
-            sensor_id=sensor.id, message=(
-                f"Sensor unavailable: no valid reading from {sensor.type} sensor {sensor.id} since "
-                f"{sensor.last_reading_at:%Y-%m-%d %H:%M:%S} UTC" + (" (last reading was over the limit)" if was_alarm else ""))[:500])
-    publish_incident(IncidentAlert.objects.select_related("camera").get(pk=incident.pk), "created", emergency=False)
+def sensor_lost(sensor_id: str, now) -> bool:
+    """True when announced. The watchdog calls it once per outage of a sensor that has reported before."""
+    sensor = SensorNode.objects.filter(pk=sensor_id).first()
+    if sensor is None or sensor.last_reading_at is None or not is_stale(sensor, now):
+        return False
+    was_alarm = sensor_state(sensor) in ("Alarm", "Critical")  # went silent mid-alarm, e.g. burnt
+    events.activity("critical" if was_alarm or _fire_open(sensor.location_zone) else "warning",
+                    f"Sensor lost: no valid reading from {sensor.type} sensor {sensor.id} since {sensor.last_reading_at:%Y-%m-%d %H:%M:%S} UTC"
+                    + (" (last reading was over the limit)" if was_alarm else ""), sensor.location_zone)
     events.publish("telemetry", dto.sensor(sensor))  # dashboards show the Stale state without waiting for a reading
+    return True
 
-
-def sensor_recovered(sensor, episode: IncidentAlert) -> None:
-    """Called once per outage, by the first valid reading after it. The incident stays for the operator to resolve."""
-    add_log(IncidentLog(incident=episode, type=IncidentLogType.SENSOR_RECOVERED, zone=sensor.location_zone,
-                        details=f"{sensor.id} reports again: {_num(sensor.current_value)}{sensor.unit}"))
-    events.activity("success", f"{sensor.type} sensor {sensor.id} is reporting again.", sensor.location_zone)
 
 
 # ---------------------------------------------------------------- incidents

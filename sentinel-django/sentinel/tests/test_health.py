@@ -250,7 +250,7 @@ class HealthTests(SentinelTestCase):
         SensorNode.objects.update(last_reading_at=now)
         SensorNode.objects.filter(pk="smoke-b1").update(last_reading_at=now - timedelta(seconds=stale + 5))
         SensorNode.objects.filter(pk="temp-b1").update(last_reading_at=now - timedelta(seconds=stale + 5))
-        IncidentAlert.objects.create(source=IncidentSource.SENSOR_LOST, zone="x", severity="Medium", sensor_id="temp-b1", message="lost")
+        watchdog._lost_sensors.add("temp-b1")  # announced by the watchdog
         SensorNode.objects.filter(pk="temp-c1").update(last_reading_at=None)
         before = list(SensorNode.objects.values_list("id", "current_value", "last_reading_at").order_by("id"))
         c = self.component("sensors")

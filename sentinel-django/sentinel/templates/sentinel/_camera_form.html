@@ -1,0 +1,55 @@
+<form method="post" class="panel split-side stack" aria-label="Camera form" novalidate>
+  {% csrf_token %}
+  <h2 class="section-title">{% if editing %}Edit {{ editing.name }}{% else %}Add camera{% endif %}</h2>
+  {% for error in form.non_field_errors %}<p class="alert-box" role="alert">{{ error }}</p>{% endfor %}
+  <label class="field"><span>Id (letters, digits, - or _; cannot change later)</span>
+    <input class="input mono" name="id" value="{{ form.id.value|default_if_none:'' }}" placeholder="e.g. cam-gate" maxlength="64"
+           {% if editing %}disabled{% else %}required{% endif %} {% if form.id.errors %}aria-invalid="true"{% endif %}>
+    {% for e in form.id.errors %}<span class="error">{{ e }}</span>{% endfor %}</label>
+  <label class="field"><span>Name</span>
+    <input class="input" name="name" value="{{ form.name.value|default_if_none:'' }}" placeholder="e.g. Main Gate" maxlength="120" required
+           {% if form.name.errors %}aria-invalid="true"{% endif %}>
+    {% for e in form.name.errors %}<span class="error">{{ e }}</span>{% endfor %}</label>
+  <label class="field"><span>Type</span>
+    <select class="input" name="feed_type">{% for value, label in feed_types %}
+      <option value="{{ value }}" {% if form.feed_type.value == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    {% for e in form.feed_type.errors %}<span class="error">{{ e }}</span>{% endfor %}</label>
+  <label class="field"><span>Area: pick one in use, or type a new "Floor - Area"</span>
+    <input class="input" name="location_zone" list="zone-list" value="{{ form.location_zone.value|default_if_none:'' }}"
+           placeholder="e.g. First Floor - Kitchen" maxlength="64" required {% if form.location_zone.errors %}aria-invalid="true"{% endif %}>
+    {% for e in form.location_zone.errors %}<span class="error">{{ e }}</span>{% endfor %}</label>
+  <label class="field"><span>Camera company</span>
+    <select class="input" name="maker" data-maker>{% for value, label in form.fields.maker.choices %}
+      <option value="{{ value }}" {% if form.maker.value|default_if_none:'' == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    {% for e in form.maker.errors %}<span class="error">{{ e }}</span>{% endfor %}</label>
+  <div class="stack maker-easy">
+    <label class="field"><span>IP address of the camera or recorder (NVR)</span>
+      <input class="input mono" name="camera_ip" value="{{ form.camera_ip.value|default_if_none:'' }}" placeholder="e.g. 192.168.1.2" maxlength="64"
+             autocomplete="off" {% if form.camera_ip.errors %}aria-invalid="true"{% endif %}>
+      {% for e in form.camera_ip.errors %}<span class="error">{{ e }}</span>{% endfor %}</label>
+    <label class="field"><span>Password (Safety Code on the sticker, or the one you set)</span>
+      <input class="input" name="camera_password" type="password" maxlength="128" autocomplete="new-password"
+             {% if form.camera_password.errors %}aria-invalid="true"{% endif %}>
+      {% for e in form.camera_password.errors %}<span class="error">{{ e }}</span>{% endfor %}</label>
+    <label class="field"><span>Camera number on the recorder (1 for a camera without one)</span>
+      <input class="input" name="camera_channel" type="number" min="1" max="64" value="{{ form.camera_channel.value|default_if_none:'1' }}">
+      {% for e in form.camera_channel.errors %}<span class="error">{{ e }}</span>{% endfor %}</label>
+    <p class="tiny muted">The link is made for you. The camera must be on the same network as this PC.</p>
+  </div>
+  <div class="stack maker-link">
+  <label class="field"><span>Stream link (empty = demo camera)</span>
+    <input class="input mono small" name="stream_url" value="{{ form.stream_url.value|default_if_none:'' }}"
+           placeholder="rtsp://user:pass@192.168.1.20/live" maxlength="500" {% if form.stream_url.errors %}aria-invalid="true"{% endif %}>
+    {% for e in form.stream_url.errors %}<span class="error">{{ e }}</span>{% endfor %}</label>
+  <label class="field"><span>Browser video format</span>
+    <select class="input" name="stream_format">{% for value, label in formats %}
+      <option value="{{ value }}" {% if form.stream_format.value == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    {% for e in form.stream_format.errors %}<span class="error">{{ e }}</span>{% endfor %}</label>
+  <p class="tiny muted">The password is hidden everywhere after saving; a link shown as <code>rtsp://***@…</code> keeps its saved password.
+    RTSP cameras: choose <b>Mjpeg</b> to see the video here, or <b>Simulated</b> for the AI's boxes only.</p>
+  </div>
+  <div class="row">
+    <button type="submit" class="btn btn-primary">Save</button>
+    <a class="btn btn-ghost" href="{% url 'cameras' %}">Cancel</a>
+  </div>
+</form>

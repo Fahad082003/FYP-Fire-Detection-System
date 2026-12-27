@@ -112,9 +112,9 @@ cd ..
 ```
 
 `Seed__AdminEmail` aur `Seed__AdminPassword` se login karein. Admin account server ke pehle start par banta hai, jab Users table khali ho. `Seed__AdminPassword` bhara hona chahiye (setup.ps1 khud bharta hai): khali ho to `start.ps1` se chalne par admin nahi banta.
-- Admin **Settings** page par customer ke apne cameras add, edit aur delete karta hai. Stream passwords dashboard users ko `***` dikhte hain; asli link sirf AI service ko jata hai.
+- Admin **Live Cameras** page par customer ke apne cameras add, edit aur delete karta hai (company, IP aur password se link khud banta hai; RTSP video website par `ai-service\tools\video_relay.py` ke zariye dikhti hai, jise `start.ps1` khud chalata hai). Stream passwords dashboard users ko `***` dikhte hain; asli link sirf AI service ko jata hai.
 - `SENTINEL_DEVICE_KEY` set ho to AI service har 60 s server se camera list dobara parhti hai, is liye naya camera ek minute ke andar analyse hone lagta hai.
-- IP camera ke baghair live test: `ai-service\tools\mjpeg_camera.py 0` laptop webcam (ya video file) ko MJPEG bana kar `http://127.0.0.1:8090/video` par deta hai; Settings page par format Mjpeg ke saath add karein.
+- IP camera ke baghair live test: `ai-service\tools\mjpeg_camera.py 0` laptop webcam (ya video file) ko MJPEG bana kar `http://127.0.0.1:8090/video` par deta hai; Live Cameras page par company "Other: I have the link" aur format Mjpeg ke saath add karein.
 - `ai-service\tools\live_test.py` poori chain khud chalata hai (`samples/fire-test.avi`, D-Fire test frames, CC0): camera, floor plan, calibration, AI fire incident, danger zone, naya evacuation route aur risk heatmap, phir PASS/FAIL. `.env` mein asli SMS ya email settings hon to yeh chalne se inkaar karta hai.
 
 **Zaroori:** `SentinelDb` par kabhi `manage.py migrate` mat chalayein (database router waise bhi rok deta hai). Django models unmanaged hain; schema nahi badalta.

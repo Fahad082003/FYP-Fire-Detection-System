@@ -19,7 +19,7 @@ from . import alerts, dto, events, geometry, occupancy, sprinklers, validation
 from .alerts import _num
 from .models import (AppUser, CameraFeed, FeedType, FloorElementType, FloorPlan, FloorPlanElement, IncidentAlert, IncidentLog,
                      IncidentLogType, IncidentSource, SensorNode, SensorReading, SensorType, SmartSprinkler, SEVERITIES, UserRole, rank)
-from .rules import is_stale, sensor_state
+from .rules import sensor_state
 from .watchdog import watchdog
 
 log = logging.getLogger("sentinel")
@@ -148,11 +148,10 @@ def sensors():
 def ingest_reading(sensor_id: str, value, recorded_at=None, simulated: bool = False) -> dict:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not MIN_READING <= value <= MAX_READING:
         raise invalid("value", f"Value must be between {MIN_READING} and {MAX_READING}.")
-    with alerts._lock_for(f"sensor:{sensor_id}"):  # see alerts.sensor_lost
+    with alerts._lock_for(f"sensor:{sensor_id}"):
         sensor = get_or_404(SensorNode, f"Sensor '{sensor_id}' not found.", pk=sensor_id)
         previous = sensor_state(sensor)
         now = timezone.now()
-        episode = alerts.stale_episode(sensor) if sensor.last_reading_at and is_stale(sensor, now) else None
         sensor.current_value = round(float(value), 2)
         # Staleness runs on the server clock: a device clock running ahead must not keep a dead sensor "fresh".
         sensor.last_reading_at = now
@@ -164,8 +163,8 @@ def ingest_reading(sensor_id: str, value, recorded_at=None, simulated: bool = Fa
     result = dto.sensor(sensor)
     events.publish("telemetry", result)
     alerts.evaluate_sensor(sensor, previous, simulated)
-    if episode:
-        alerts.sensor_recovered(sensor, episode)
+    if watchdog.sensor_reported(sensor.id):
+        events.activity("success", f"{sensor.id} reports again: {_num(sensor.current_value)}{sensor.unit}", sensor.location_zone)
     if sensor.type == SensorType.SMOKE and sensor_state(sensor) != "Normal":  # Warning or above; temperature never confirms smoke
         alerts.corroborate_zone(sensor.location_zone)
     return result
@@ -215,8 +214,12 @@ def list_incidents(resolved: bool | None, min_severity: str | None, limit: int) 
     return [dto.incident(i) for i in query.order_by("-timestamp")[:max(1, min(limit, 500))]]
 
 
-def list_logs(incident_id: int | None, log_type: str | None, limit: int) -> list[dict]:
-    query = IncidentLog.objects.all()
+# Frequent technical entries: saved (the fire chart and trend use them) but left out of the history the pages list.
+TECHNICAL_LOGS = (IncidentLogType.FIRE_MEASUREMENT, IncidentLogType.SMOKE_MEASUREMENT, IncidentLogType.SENSOR_RECOVERED)
+
+
+def list_logs(incident_id: int | None, log_type: str | None, limit: int, technical: bool = True) -> list[dict]:
+    query = IncidentLog.objects.all() if technical else IncidentLog.objects.exclude(type__in=TECHNICAL_LOGS)
     if incident_id is not None:
         query = query.filter(incident_id=incident_id)
     if log_type is not None:

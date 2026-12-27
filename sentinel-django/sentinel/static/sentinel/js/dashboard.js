@@ -9,6 +9,8 @@ const $ = (id) => document.getElementById(id);
 
 // ================================================================ video wall
 const MJPEG_RETRY_MS = 5000;
+const HIDDEN_STOP_MS = 10000; // a hidden tab gives its video connections back: a browser opens only 6 per site, for all tabs together
+const VIDEO_CHECK_MS = 2000, VIDEO_FROZEN_MS = 10_000;
 const wall = { filter: 'all', heatmap: false, // the heatmap is opt-in (Live Cameras checkbox): boxes alone are easier to read
   focused: null, selected: new URLSearchParams(location.search).get('camera'), tiles: new Map() };
 let hlsLoading = null;
@@ -26,13 +28,32 @@ function loadHls() { // vendored hls.js (Apache-2.0), fetched only when an HLS f
 const CAMERA_STATE = { connected: ['Online', 'on'], recovering: ['Recovering', 'warn'], stale: ['Stale', 'warn'], disconnected: ['Offline', 'off'],
   'not-monitored': ['Simulated', 'muted'] };
 function cameraState(camera) {
+  const state = healthState(camera);
+  return state[0] !== 'Online' && wall.tiles.get(camera.id)?.videoAlive()
+    ? ['Waiting for AI', 'muted', 'The video is arriving. The AI is not analysing it, so fire and smoke are not detected.'] : state;
+}
+function healthState(camera) {
   const current = live.health && live.now - live.healthAt <= HEALTH_STALE_MS;
   const entry = current ? live.health.components.cameras?.details?.cameras?.find((x) => x.id === camera.id) : null;
   const last = live.frameStats[camera.id]?.receivedAt; // between polls this page sees first that frames started or stopped
   if (last && live.now - last <= FRAMES_STALE_MS && last > live.healthAt) return ['Online', 'on', 'AI frames arriving now.'];
+  if (!live.health && !live.healthError) return ['Connecting', 'muted', 'The page is still loading.'];
   if (!entry || !CAMERA_STATE[entry.state]) return ['Status unknown', 'muted', 'No current health check.'];
   if (entry.state === 'connected' && last && live.now - last > FRAMES_STALE_MS) return ['Stale', 'warn', `No AI frame for ${Math.round((live.now - last) / 1000)} s.`];
   return [...CAMERA_STATE[entry.state], entry.message];
+}
+
+/** True when the picture changed since the last call (camera noise and its clock always change). The browser reports neither a
+    frozen nor an ended MJPEG stream, so the pixels themselves are compared. */
+function pictureChanged(media, memory) {
+  if (!(media.naturalWidth || media.videoWidth)) return false;
+  memory.canvas ??= Object.assign(document.createElement('canvas'), { width: 160, height: 90 });
+  const context = memory.canvas.getContext('2d', { willReadFrequently: true });
+  let pixels;
+  try { context.drawImage(media, 0, 0, 160, 90); pixels = context.getImageData(0, 0, 160, 90).data; } catch { return false; } // another site's video
+  const before = memory.pixels;
+  memory.pixels = pixels;
+  return !!before && pixels.some((value, i) => value !== before[i]);
 }
 
 class Tile {
@@ -43,7 +64,13 @@ class Tile {
     this.el.setAttribute('role', 'button');
     this.el.innerHTML = `<div class="stage"><canvas aria-hidden="true"></canvas><div class="tile-top"></div><div class="chips"></div><div class="tile-state"></div></div>`;
     this.stage = this.el.firstElementChild;
-    this.renderer = new OverlayRenderer(this.stage, this.stage.querySelector('canvas'), (stale) => { this.stale = stale; this.renderInfo(); });
+    this.renderer = new OverlayRenderer(this.stage, this.stage.querySelector('canvas'), (stale) => {
+      this.stale = stale;
+      // A dropped MJPEG response fires no error event in the browser: when this camera's frames are back, open its video again.
+      if (!stale && this.hadFrames && this.camera.streamUrl && this.camera.streamFormat === 'Mjpeg') this.attachMedia('Mjpeg');
+      if (!stale) this.hadFrames = true;
+      this.renderInfo();
+    });
     this.stale = true;
     register(this.renderer);
     const toggle = () => { // cameras page: select it (details beside the grid); dashboard: open it on the cameras page
@@ -68,17 +95,19 @@ class Tile {
   attachMedia(format) {
     this.hls?.destroy();
     this.hls = null;
-    clearTimeout(this.retryTimer);
+    this.dropVideo();
+    this.paused = false;
     this.stage.querySelectorAll('img, video, .sim-backdrop, .no-signal').forEach((n) => n.remove());
     const canvas = this.stage.querySelector('canvas');
     let media = null;
     if (format === 'Mjpeg') {
       media = Object.assign(document.createElement('img'), { alt: '', decoding: 'async' });
-      const load = (attempt) => { media.src = `/api/cameras/${encodeURIComponent(this.camera.id)}/stream${attempt ? `?r=${attempt}` : ''}`; };
-      let attempt = 0;
+      // A new address each time: for a repeated one Chrome shows the last picture of the ended stream and asks nothing.
+      const load = () => { media.src = `/api/cameras/${encodeURIComponent(this.camera.id)}/stream?r=${Date.now()}`; };
       media.onload = () => this.setOffline(false);
-      media.onerror = () => { this.setOffline(true); this.retryTimer = setTimeout(() => load(++attempt), MJPEG_RETRY_MS); };
-      load(0);
+      media.onerror = () => { this.setOffline(true); this.retryTimer = setTimeout(load, MJPEG_RETRY_MS); };
+      load();
+      this.setOffline(true, 'CONNECTING…');
     } else if (format === 'Hls' || format === 'Mp4') {
       media = Object.assign(document.createElement('video'), { muted: true, autoplay: true, playsInline: true, loop: format === 'Mp4' });
       media.onplaying = () => this.setOffline(false);
@@ -112,23 +141,45 @@ class Tile {
     hls.attachMedia(video);
   }
 
-  setOffline(offline) {
+  // Removing an <img> from the page does not end its MJPEG request; clearing src does, and frees the connection.
+  dropVideo() {
+    clearTimeout(this.retryTimer);
+    const media = this.renderer.media;
+    if (media?.tagName === 'IMG') { media.onload = media.onerror = null; media.removeAttribute('src'); }
+  }
+
+  videoAlive() { return !!this.pictureAt && Date.now() - this.pictureAt < VIDEO_FROZEN_MS; }
+
+  checkVideo() {
+    const media = this.renderer.media;
+    if (media?.tagName === 'IMG') {
+      this.hiddenAt = document.hidden ? this.hiddenAt ?? Date.now() : null;
+      if (this.hiddenAt && !this.paused && Date.now() - this.hiddenAt > HIDDEN_STOP_MS) { this.dropVideo(); this.paused = true; }
+      if (this.paused && document.hidden) return;
+      // Back in view, or the video stopped (no error event comes when an MJPEG response ends): open it again.
+      if (this.paused || (this.pictureAt && !this.videoAlive())) { this.pictureAt = null; this.attachMedia('Mjpeg'); return; }
+    }
+    if (media && pictureChanged(media, this.picture ??= {})) { this.pictureAt = Date.now(); if (media.tagName === 'IMG') this.setOffline(false); }
+  }
+
+  setOffline(offline, text = 'NO SIGNAL — RECONNECTING') {
     this.stage.querySelector('.no-signal')?.remove();
-    if (offline) this.stage.querySelector('canvas').insertAdjacentHTML('beforebegin', '<div class="no-signal">NO SIGNAL — RECONNECTING</div>');
+    if (offline) this.stage.querySelector('canvas').insertAdjacentHTML('beforebegin', `<div class="no-signal">${text}</div>`);
   }
 
   renderInfo() {
     const c = this.camera;
     const s = this.stale ? null : live.frameStats[c.id] ?? null;
     const camState = cameraState(c);
+    const waiting = camState[0] === 'Waiting for AI'; // the pill below says it
     const alert = !s ? '' : s.dangerCount > 0 || s.fireSeverity === 'Critical' || (s.fireDetected && s.humanCount > 0) ? 'critical' : s.fireDetected ? 'elevated' : '';
     this.el.classList.toggle('tile-critical', alert === 'critical');
     this.el.classList.toggle('tile-elevated', alert === 'elevated');
     this.el.classList.toggle('tile-selected', wall.selected === c.id && !!$('camera-detail'));
     this.stage.querySelector('.tile-top').innerHTML = `<span class="tile-name" title="${esc(`${c.feedType} · ${c.locationZone}`)}">${esc(c.name)}</span>
-      <span class="cam-status ${camState[1]}" title="${esc(camState[2])}">${camState[0]}</span>
+      ${waiting ? '' : `<span class="cam-status ${camState[1]}" title="${esc(camState[2])}">${camState[0]}</span>`}
       <span class="tile-clock mono">${new Date(live.now).toLocaleTimeString([], { hour12: false })}</span>
-      <span class="live-flag ${this.stale ? 'stale' : ''}"><span class="dot ${this.stale ? 'dot-slate' : 'dot-red blink'}" style="width:6px;height:6px"></span>${this.stale ? 'NO AI DATA' : 'LIVE'}</span>`;
+      ${waiting ? '' : `<span class="live-flag ${this.stale ? 'stale' : ''}"><span class="dot ${this.stale ? 'dot-slate' : 'dot-red blink'}" style="width:6px;height:6px"></span>${this.stale ? 'NO AI DATA' : 'LIVE'}</span>`}`;
     const model = s?.model;
     this.stage.querySelector('.chips').innerHTML = s ? `${s.humanCount ? `<span class="chip">HUM <b class="hum">${s.humanCount}</b></span>` : ''}
       ${s.dangerCount ? `<span class="chip chip-danger">DANGER <b>${s.dangerCount}</b></span>` : ''}
@@ -145,11 +196,11 @@ class Tile {
     this.el.classList.toggle('tile-alarm', alarm);
     this.stage.querySelector('.tile-state').innerHTML = alarm ? `<span class="alarm-banner ab-${tone}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20L12 3z"/><path d="M12 10v5M12 18v.01"/></svg>${state.toUpperCase()}</span>`
       : `<span class="state-pill sp-${tone}" title="${esc(!c.streamUrl && !s
-      ? 'This is a demo camera without a stream link. Start with .\\start.ps1 -Simulator for demo data, or add the real link under Settings.' : '')}">${state}</span>`;
+      ? 'This is a demo camera without a stream link. Start with .\\start.ps1 -Simulator for demo data, or edit it on the Live Cameras page.' : '')}">${state}</span>`;
   }
 
   destroy() {
-    clearTimeout(this.retryTimer);
+    this.dropVideo();
     this.hls?.destroy();
     unregister(this.renderer);
     this.renderer.destroy();
@@ -160,7 +211,7 @@ class Tile {
 /** A camera with something to look at: not working, or fire or smoke seen now. */
 function cameraProblem(c) {
   const s = live.liveStats().find((x) => x.cameraId === c.id);
-  return ['off', 'warn'].includes(cameraState(c)[1]) || !!s?.fireDetected || !!s?.smokeDetected;
+  return ['off', 'warn'].includes(healthState(c)[1]) || !!s?.fireDetected || !!s?.smokeDetected;
 }
 
 /** Cameras to show, fire first, then smoke (a stable sort keeps the rest in their usual order). */
@@ -177,7 +228,7 @@ function renderWall() {
   wall.order = visible.map((c) => c.id).join();
   for (const [id, tile] of wall.tiles) if (!live.cameras.some((c) => c.id === id)) { tile.destroy(); wall.tiles.delete(id); }
   if (!visible.length) {
-    container.innerHTML = `<p class="empty">${live.cameras.length ? 'No camera matches this filter.' : 'No camera added yet. Add one under Settings.'}</p>`;
+    container.innerHTML = `<p class="empty">${live.cameras.length ? 'No camera matches this filter.' : 'No camera added yet. Add one on the Live Cameras page.'}</p>`;
     renderCameraDetail();
     return;
   }
@@ -195,12 +246,25 @@ function renderWall() {
   renderCameraDetail();
 }
 
+/** Delete button of one device; empty for an operator (the page then has no delete form). The server checks the role again. */
+const deleteButton = (id, name = id) => ($('delete-form')
+  ? `<button type="button" class="btn btn-sm btn-ghost btn-text-red" data-delete="${esc(id)}" data-delete-name="${esc(name)}" aria-label="Delete ${esc(name)}">Delete</button>` : '');
+document.addEventListener('click', (e) => {
+  const button = e.target.closest('[data-delete]');
+  if (!button) return;
+  const form = $('delete-form');
+  form.elements.delete.value = button.dataset.delete;
+  form.dataset.confirmText = form.dataset.text.replace('{id}', () => button.dataset.deleteName);
+  form.requestSubmit(); // core.js asks first
+});
+
 /** Cameras page: the selected camera, in plain words. */
 function renderCameraDetail() {
   const box = $('camera-detail');
   if ($('camera-count')) {
     const working = live.cameras.filter((c) => cameraState(c)[0] === 'Online').length;
-    $('camera-count').textContent = live.loaded ? `${working} of ${live.cameras.length} working` : '';
+    const waiting = live.cameras.filter((c) => cameraState(c)[0] === 'Waiting for AI').length;
+    $('camera-count').textContent = live.loaded ? `${working} of ${live.cameras.length} working${waiting ? ` · ${waiting} waiting for AI` : ''}` : '';
   }
   if (!box) return;
   const c = live.cameras.find((x) => x.id === wall.selected);
@@ -224,7 +288,8 @@ function renderCameraDetail() {
       <button type="button" class="btn btn-primary" data-full>${wall.focused === c.id ? 'Show all cameras' : 'Full screen'}</button>
       ${incident ? `<a class="btn btn-danger" href="/incidents?incident=${incident.id}">Open incident #${incident.id}</a>` : ''}
       <a class="btn btn-ghost" href="/map">Show on map</a>
-    </div>`;
+    </div>
+    ${$('delete-form') ? `<div class="row" style="margin-top:8px"><a class="btn btn-sm btn-ghost" href="/cameras?edit=${encodeURIComponent(c.id)}">Edit</a>${deleteButton(c.id, c.name)}</div>` : ''}`;
   if (html !== box.dataset.html) { box.innerHTML = html; box.dataset.html = html; }
 }
 $('camera-detail')?.addEventListener('click', (e) => {
@@ -280,6 +345,7 @@ async function routeOnVideo(f) {
   tile.renderInfo();
 }
 live.on('stats', () => { if ($('video-wall') && live.loaded && wallCameras().map((c) => c.id).join() !== wall.order) renderWall(); }); // a camera that starts or stops seeing fire moves
+setInterval(() => wall.tiles.forEach((t) => t.checkVideo()), VIDEO_CHECK_MS);
 for (const name of ['stats', 'health', 'tick']) live.on(name, () => { wall.tiles.forEach((t) => t.renderInfo()); renderCameraDetail(); });
 live.on('cameras', renderWall);
 
@@ -330,24 +396,35 @@ for (const name of ['incidents', 'stats', 'sensors', 'cameras', 'sprinklers', 'h
 
 /** The status banner's reasons, said simply. */
 const PLAIN_REASON = {
-  'LIVE LINK DOWN': 'Server se live connection nahi hai', 'AI STATUS UNKNOWN': 'AI Service ka haal maloom nahi',
-  'AI OFFLINE': 'AI Service Band Hai', 'AI UNRESPONSIVE': 'AI Service jawab nahi de rahi', 'AI RESTARTING': 'AI Service restart ho rahi hai',
-  'AI RECOVERING': 'AI Service dobara shuru ho rahi hai', 'AI RECOVERY FAILED': 'AI Service shuru nahi ho saki',
-  'AI LOADING': 'AI Models load ho rahe hain', 'AI MODEL MISSING': 'AI Model Load Nahi Hua', 'CAMERA OFFLINE': 'Camera Offline',
-  'AI DATA STALE': 'Camera se AI data aana ruk gaya hai',
+  'LIVE LINK DOWN': 'No live connection to the server', 'AI STATUS UNKNOWN': 'AI service status unknown',
+  'AI OFFLINE': 'AI service is offline', 'AI UNRESPONSIVE': 'AI service is not responding', 'AI RESTARTING': 'AI service is restarting',
+  'AI RECOVERING': 'AI service is recovering', 'AI RECOVERY FAILED': 'AI service could not be restarted',
+  'AI LOADING': 'AI models are loading', 'AI MODEL MISSING': 'AI model not loaded', 'CAMERA OFFLINE': 'Camera Offline',
+  'AI DATA STALE': 'AI data from a camera has stopped',
 };
 
-/** Safe / Warning / Emergency, from the same rules as the status banner (open incidents, sensor states, monitoring gaps). */
+/** Cameras that are off and sensors that stopped reporting: alerts here, not incidents. Those where a fire is open come first. */
+function lostDevices() {
+  const fire = new Set(live.openIncidents().filter((i) => i.fireDetected).map((i) => i.zone));
+  const lost = [...live.cameras.filter((c) => cameraState(c)[0] === 'Offline').map((c) => ['Camera offline', c.name, c.locationZone]),
+    ...live.sensors.filter((s) => s.state === 'Stale' && s.lastReadingAt).map((s) => ['Sensor offline', s.id, s.locationZone])];
+  return lost.sort((a, b) => fire.has(b[2]) - fire.has(a[2]))
+    .map(([what, name, zone]) => `${what}: ${name} (${zone})${fire.has(zone) ? ' while a fire is open there' : ''}`);
+}
+
+/** Safe / Needs your attention / Emergency, from the same rules as the status banner (open incidents, sensor states, monitoring gaps). */
 function renderStatus() {
   const box = $('building-status');
   const level = live.level(), reason = live.loaded ? degradedReason() : 'LIVE LINK DOWN';
   const worst = [...live.openIncidents()].sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity] || b.timestamp.localeCompare(a.timestamp))[0];
   const alarming = live.sensors.filter((s) => s.state === 'Alarm' || s.state === 'Critical');
-  const [tone, title] = level === 'critical' ? ['danger', 'Emergency'] : level === 'elevated' || reason ? ['warn', 'Warning'] : ['ok', 'Building is Safe'];
+  const lost = live.loaded ? lostDevices() : [];
+  const [tone, title] = level === 'critical' ? ['danger', 'Emergency'] : level === 'elevated' || reason || lost.length ? ['warn', 'Needs your attention'] : ['ok', 'Building is Safe'];
   const text = worst ? `${worst.message} · ${locationOf(worst)} · since ${timeOf(worst.timestamp)}`
     : alarming.length ? `${alarming.map((s) => `${s.type} sensor ${s.id} (${s.locationZone}) ${s.state}`).join('; ')}`
-      : reason ? `${PLAIN_REASON[reason] ?? reason}. Fire detection may not be working right now.`
+      : lost.length ? '' : reason ? `${PLAIN_REASON[reason] ?? reason}. Fire detection may not be working right now.`
         : 'No fire or smoke anywhere.';
+  const shown = lost.slice(0, 3).join(' · ') + (lost.length > 3 ? ` · and ${lost.length - 3} more` : '');
   box.className = `building-status bs-${tone}`;
   if (box.dataset.tone !== tone) { // the mark says the same as the words: tick, exclamation, warning sign
     box.dataset.tone = tone;
@@ -355,52 +432,19 @@ function renderStatus() {
       danger: '<path d="M12 3 2 21h20L12 3zm0 7v5m0 3v.01"/>' }[tone]}</svg>`;
   }
   box.querySelector('[data-title]').textContent = title;
-  box.querySelector('[data-text]').textContent = text;
-  box.title = reason && (worst || alarming.length) ? `Also: ${PLAIN_REASON[reason] ?? reason}` : '';
-  const actions = !worst ? '' : `<a class="btn btn-danger" href="/incidents">Open incident</a>${worst.cameraId
+  box.querySelector('[data-text]').textContent = [text, shown].filter(Boolean).join(' · ');
+  box.title = reason && (worst || alarming.length || lost.length) ? `Also: ${PLAIN_REASON[reason] ?? reason}` : '';
+  const actions = !worst ? (lost.length ? `<a class="btn btn-ghost" href="${lost[0].startsWith('Camera') ? '/cameras' : '/sensors'}">Show</a>` : '') : `<a class="btn btn-danger" href="/incidents">Open incident</a>${worst.cameraId
     ? `<button type="button" class="btn btn-ghost" data-show-camera="${esc(worst.cameraId)}">Show camera</button>` : ''}`;
   if (actions !== statusActions) box.querySelector('[data-actions]').innerHTML = statusActions = actions; // rebuilt every second otherwise
   const now = new Date(live.now);
   $('today').textContent = `${now.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })} · ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-  renderAttention();
 }
 let statusActions = '';
 $('building-status')?.addEventListener('click', (e) => {
   const id = e.target.closest('[data-show-camera]')?.dataset.showCamera;
   if (id) location.href = `/cameras?camera=${encodeURIComponent(id)}`;
 });
-
-/** Only what is wrong right now, each in one plain line with where and since when; nothing else. */
-function renderAttention() {
-  const items = []; // [tone, text, where, link]
-  for (const i of [...live.openIncidents()].sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity])) {
-    items.push([SEVERITY_RANK[i.severity] >= SEVERITY_RANK.High ? 'danger' : 'warn', `${i.severity}: ${i.message}`,
-      `${locationOf(i)} · since ${timeOf(i.timestamp)}`, '/incidents']);
-  }
-  for (const c of live.cameras) {
-    const [label, tone, why] = cameraState(c);
-    if (tone === 'off' || tone === 'warn') items.push([tone === 'off' ? 'danger' : 'warn', `Camera ${c.name}: ${label}`, `${c.locationZone} · ${why}`, `/cameras?camera=${encodeURIComponent(c.id)}`]);
-  }
-  const stale = live.sensors.filter((s) => s.state === 'Stale');
-  if (stale.length) {
-    items.push(['warn', `${stale.length} sensor(s) not reporting`, stale.map((s) => `${s.type} ${s.id} (${s.locationZone})`).join(', '), '/sensors']);
-  }
-  for (const s of live.sensors.filter((x) => ['Warning', 'Alarm', 'Critical'].includes(x.state))) {
-    items.push([s.state === 'Warning' ? 'warn' : 'danger', `${s.type} sensor ${s.id}: ${s.state}`,
-      `${s.locationZone} · ${s.type === 'Temperature' ? s.currentValue.toFixed(1) : Math.round(s.currentValue)} ${s.unit}`, '/sensors']);
-  }
-  const h = live.health;
-  if (live.healthError && !h) items.push(['danger', 'Server jawab nahi de raha', live.healthError, '/ai']);
-  for (const [key, c] of Object.entries(h?.components ?? {})) {
-    if (c.optional || c.status === 'healthy' || key === 'cameras' || key === 'sensors') continue; // cameras and sensors: listed above
-    items.push([c.status === 'offline' ? 'danger' : 'warn', `${c.name}: ${HEALTH_SPECIFIC[key]?.[c.status] ?? HEALTH_PLAIN[c.status] ?? c.status}`, c.message, '/ai']);
-  }
-  const html = items.length ? items.map(([tone, text, where, link]) => `<li class="att att-${tone}"><span class="att-dot" aria-hidden="true"></span>
-      <div class="grow"><b>${esc(text)}</b><span>${esc(where)}</span></div><a href="${link}">Open</a></li>`).join('')
-    : `<li class="attention-ok">${live.loaded ? 'Everything is working. Problems appear here as soon as they happen.' : 'Checking…'}</li>`;
-  if (html !== attentionHtml) $('attention').innerHTML = attentionHtml = html;
-}
-let attentionHtml = '';
 
 // ================================================================ sensors and sprinklers
 const STATE_COLORS = { Normal: '#10b981', Warning: '#f59e0b', Alarm: '#ef4444', Critical: '#ef4444', Stale: '#94a3b8' };
@@ -444,7 +488,7 @@ function renderSensors() {
   if (!$('sensors')) return;
   if (!live.loaded) return;
   $('sensor-count').textContent = `${live.sensors.filter((s) => s.state !== 'Stale').length} of ${live.sensors.length} working · limits in the table`;
-  if (!live.sensors.length) { $('sensors').innerHTML = '<tr><td colspan="6" class="empty">No sensor added yet.</td></tr>'; return; }
+  if (!live.sensors.length) { $('sensors').innerHTML = '<tr><td colspan="7" class="empty">No sensor added yet.</td></tr>'; return; }
   $('sensors').innerHTML = live.sensors.map((s) => {
     const color = STATE_COLORS[s.state];
     const value = s.lastReadingAt ? `${s.type === 'Temperature' ? s.currentValue.toFixed(1) : Math.round(s.currentValue)} ${s.unit}` : 'no reading';
@@ -454,7 +498,7 @@ function renderSensors() {
       <td class="strong">${esc(value)} <span class="tiny muted">limit ${s.threshold} ${esc(s.unit)}</span></td>
       <td><span class="state-badge" style="color:${color};background:${color}22">${SENSOR_LABEL[s.state] ?? s.state}</span></td>
       <td class="${s.state === 'Stale' ? 'text-amber' : 'dim'}" data-age="${esc(s.id)}">${sensorAge(s)}</td>
-      <td><canvas class="sparkline" data-sensor="${esc(s.id)}" aria-hidden="true"></canvas></td></tr>`;
+      <td><canvas class="sparkline" data-sensor="${esc(s.id)}" aria-hidden="true"></canvas></td>${$('delete-form') ? `<td class="nowrap" style="text-align:right">${deleteButton(s.id)}</td>` : ''}</tr>`;
   }).join('');
   for (const s of live.sensors) {
     const canvas = $('sensors').querySelector(`[data-sensor="${CSS.escape(s.id)}"]`);
@@ -506,7 +550,7 @@ function renderRelays() {
     relays.filter((s) => s.zone === zone).map((s) => `<li class="relay ${s.isActive ? 'on' : ''} ${relayBusy.has(s.id) ? 'busy' : ''}" data-relay="${esc(s.id)}">
       <button type="button" class="relay-pick ${selectedRelay === s.id ? 'selected' : ''}" data-pick="${esc(s.id)}" aria-pressed="${selectedRelay === s.id}">
         <span><b class="mono">${esc(s.id)}</b><span class="tiny muted">${s.mode} · <span data-rel>${relayTime(s)}</span></span></span>
-        <span class="state-pill sp-${relayState(s)[1]}">${relayState(s)[0]}</span></button></li>`).join('')}</ul></li>`).join('')
+        <span class="state-pill sp-${relayState(s)[1]}">${relayState(s)[0]}</span></button>${deleteButton(s.id)}</li>`).join('')}</ul></li>`).join('')
     : '<li class="empty">No sprinkler added yet.</li>';
   renderRelayDetail();
 }
@@ -692,7 +736,10 @@ for (const name of ['stats', 'incidents', 'sensors', 'cameras', 'snapshot', 'tic
 
 // ================================================================ incident history
 const CHART_W = 600, CHART_H = 140;
-const history = { incidentId: $('incident-rows') ? linkedIncident : null, type: '', logs: [], sensor: null, trend: null, loading: false, error: null, request: 0 };
+const history = { incidentId: $('incident-rows') ? linkedIncident : null, type: '', logs: [], measurements: [], sensor: null, trend: null, loading: false, error: null, request: 0 };
+const TECHNICAL_LOGS = ['FireMeasurement', 'SmokeMeasurement', 'SensorRecovered']; // saved, not listed (services.TECHNICAL_LOGS)
+const EVENT_NAME = { FalseAlarm: 'False alarm', PersonInDanger: 'Person in danger', FireGrowth: 'Fire growing', RiskWarning: 'Risk warning',
+  EvacuationRoute: 'Evacuation route', Corroborated: 'Confirmed by sensor', SettingChanged: 'Setting changed' };
 const TREND_COLOR = { Increasing: 'text-red', Decreasing: 'text-green', Stable: 'text-amber' };
 
 /** SVG polyline for a time series scaled into a CHART_W x CHART_H box; null when there is nothing to draw. */
@@ -707,9 +754,9 @@ export function chartPath(points) {
 async function loadHistory() {
   const request = ++history.request; // a newer filter wins over a slower older reply
   const { incidentId, type } = history;
-  Object.assign(history, { loading: true, sensor: null, trend: null });
+  Object.assign(history, { loading: true, measurements: [], sensor: null, trend: null });
   renderHistory();
-  const q = new URLSearchParams({ limit: '500' });
+  const q = new URLSearchParams({ limit: '500', technical: 'false' });
   if (incidentId) q.set('incidentId', incidentId);
   if (type) q.set('type', type);
   try {
@@ -724,6 +771,10 @@ async function loadHistory() {
   if (incident?.sensorId) {
     api(`/api/iot/sensors/${encodeURIComponent(incident.sensorId)}/history?limit=500&since=${encodeURIComponent(incident.timestamp)}`)
       .then((s) => { if (request === history.request) { history.sensor = s; renderHistory(); } }).catch(() => undefined);
+  }
+  if (incident?.source === 'Vision') { // the chart's points
+    api(`/api/incidents/logs?limit=500&type=FireMeasurement&incidentId=${incidentId}`)
+      .then((logs) => { if (request === history.request) { history.measurements = logs; renderHistory(); } }).catch(() => undefined);
   }
   loadTrend();
   renderHistory();
@@ -753,7 +804,7 @@ function renderHistory() {
       const s = history.sensor;
       [label, unit, path] = [`Sensor readings: ${s.sensorId} (${s.unit})`, s.unit, chartPath(s.readings.map((r) => ({ t: Date.parse(r.recordedAt), v: r.value })))];
     } else {
-      const m = history.logs.filter((l) => l.type === 'FireMeasurement' && l.fireAreaPercent !== null).reverse();
+      const m = history.measurements.filter((l) => l.fireAreaPercent !== null).reverse();
       [label, unit, path] = ['AI fire bounding-box area (% of camera frame) — not a physical fire size', '%',
         chartPath(m.map((l) => ({ t: Date.parse(l.timestamp), v: l.fireAreaPercent })))];
     }
@@ -767,8 +818,7 @@ function renderHistory() {
       ${path ? `<svg class="chart" viewBox="0 0 ${CHART_W} ${CHART_H}" preserveAspectRatio="none" role="img" aria-label="${esc(label)}">
         <polyline points="${path.line}" fill="none" stroke="#ef4444" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
         <div class="chart-axis"><span>${timeOf(path.from)}</span><span>max scale ${path.max.toFixed(1)} ${esc(unit)}</span><span>${timeOf(path.to)}</span></div>`
-        : `<p class="tiny muted">No measurements recorded for incident #${incident.id} (${incident.source}). Manual dispatches have no measurements;
-          for camera incidents choose "All event types" or "FireMeasurement".</p>`}</div>`;
+        : `<p class="tiny muted">No measurements recorded for incident #${incident.id} (${incident.source}). Only fire seen by a camera and sensor readings are measured.</p>`}</div>`;
   }
   $('history-chart').innerHTML = chart;
   $('history-table').innerHTML = history.loading ? '<p class="empty">Loading history…</p>'
@@ -776,7 +826,7 @@ function renderHistory() {
       : `<table class="data" style="font-size:12px"><thead><tr><th>Time</th><th>Incident</th><th>Event</th><th>Details</th></tr></thead><tbody>${
         history.logs.length ? history.logs.map((l) => `<tr class="${l.type === 'PersonInDanger' ? 'row-person' : ''}">
           <td class="mono nowrap">${timeOf(l.timestamp)}</td><td class="mono">${l.incidentId ? `#${l.incidentId}` : '—'}</td>
-          <td class="nowrap">${l.type}${l.simulated ? '<span class="tag tag-sim">SIMULATED</span>' : ''}${l.type === 'EvacuationRoute' ? '<span class="tag tag-est">ESTIMATE</span>' : ''}${l.fireSeverity ? `<span class="tag tag-fire">FIRE ${esc(fireSeverityText(l.fireSeverity))}</span>` : ''}</td>
+          <td class="nowrap">${EVENT_NAME[l.type] ?? l.type}${l.simulated ? '<span class="tag tag-sim">SIMULATED</span>' : ''}${l.type === 'EvacuationRoute' ? '<span class="tag tag-est">ESTIMATE</span>' : ''}${l.fireSeverity ? `<span class="tag tag-fire">FIRE ${esc(fireSeverityText(l.fireSeverity))}</span>` : ''}</td>
           <td style="color:var(--text-2)">${esc(l.details)}</td></tr>`).join('')
           : '<tr><td colspan="4" class="empty">No history entries for this filter.</td></tr>'}</tbody></table>`;
 }
@@ -784,7 +834,11 @@ function renderHistory() {
 $('history-incident')?.addEventListener('change', (e) => { history.incidentId = e.target.value ? Number(e.target.value) : null; loadHistory(); });
 $('history-type')?.addEventListener('change', (e) => { history.type = e.target.value; loadHistory(); });
 live.on('incidentLog', (l) => {
-  if ((history.incidentId === null || l.incidentId === history.incidentId) && (!history.type || l.type === history.type)) {
+  if (l.type === 'FireMeasurement' && l.incidentId === history.incidentId) {
+    history.measurements = [l, ...history.measurements].slice(0, 500);
+    renderHistory();
+  }
+  if (!TECHNICAL_LOGS.includes(l.type) && (history.incidentId === null || l.incidentId === history.incidentId) && (!history.type || l.type === history.type)) {
     history.logs = [l, ...history.logs].slice(0, 500);
     renderHistory();
   }
@@ -1121,11 +1175,10 @@ function sensorStatus() {
   const open = live.openIncidents();
   return Object.fromEntries(live.sensors.map((s) => {
     const alert = ['Alarm', 'Critical'].includes(s.state) || open.some((i) => i.sensorId === s.id && i.source === 'Sensor');
-    const lost = open.some((i) => i.sensorId === s.id && i.source === 'SensorLost');
     const value = `${s.currentValue} ${s.unit}`;
     return [s.id, alert ? { tone: 'danger', text: `Active alert · ${value}` }
       : !s.lastReadingAt ? { tone: 'off', text: 'Offline · never reported' }
-      : lost || s.state === 'Stale' ? { tone: 'off', text: `Stale · last reading ${timeOf(s.lastReadingAt)}` }
+      : s.state === 'Stale' ? { tone: 'off', text: `Stale · last reading ${timeOf(s.lastReadingAt)}` }
       : s.state === 'Warning' ? { tone: 'warn', text: `Warning · ${value}` } : { tone: 'ok', text: `Online · ${value}` }];
   }));
 }
@@ -1365,13 +1418,13 @@ function renderHealth() {
   const html = h ? `<table class="data"><thead><tr><th>Component</th><th>Status</th><th>Details</th></tr></thead><tbody>${rows.join('')}</tbody></table>`
     : `<p class="empty">${failed ? 'Health check failed.' : 'Checking system health…'}</p>`;
   if ($('health') && html !== healthHtml) $('health').innerHTML = healthHtml = html; // the clock re-renders every second: rebuild only on change
-  const strip = failed && !h ? '<div class="hs hs-danger"><span class="hs-icon">×</span><div><div class="hs-name">Django</div><div class="hs-state">Server jawab nahi de raha</div></div></div>'
+  const strip = failed && !h ? '<div class="hs hs-danger"><span class="hs-icon">×</span><div><div class="hs-name">Django</div><div class="hs-state">Server is not responding</div></div></div>'
     : !h ? '<p class="empty">Checking system health…</p>'
       : Object.entries(components).map(([key, c]) => {
         const tone = stale ? 'muted' : c.status === 'healthy' ? 'ok' : c.status === 'offline' ? 'danger' : c.status === 'unknown' ? 'muted' : 'warn';
         const label = HEALTH_SPECIFIC[key]?.[c.status] ?? HEALTH_PLAIN[c.status] ?? c.status;
         return `<div class="hs hs-${tone}" title="${esc(c.message)}"><span class="hs-icon" aria-hidden="true">${{ ok: '✓', danger: '×', warn: '!', muted: '?' }[tone]}</span>
-          <div><div class="hs-name">${esc(c.name)}${c.optional ? ' <span class="muted">(optional)</span>' : ''}</div><div class="hs-state">${esc(label)}${stale ? ' (purani khabar)' : ''}</div></div></div>`;
+          <div><div class="hs-name">${esc(c.name)}${c.optional ? ' <span class="muted">(optional)</span>' : ''}</div><div class="hs-state">${esc(label)}${stale ? ' (outdated)' : ''}</div></div></div>`;
       }).join('');
   if ($('health-strip') && strip !== healthStrip) $('health-strip').innerHTML = healthStrip = strip;
 }
@@ -1382,12 +1435,12 @@ $('health-details-toggle')?.addEventListener('click', (e) => {
   e.currentTarget.textContent = open ? 'Hide details' : 'Show details';
 });
 
-const HEALTH_PLAIN = { healthy: 'Healthy', loading: 'Shuru ho raha hai', degraded: 'Masla hai', offline: 'Band hai', unknown: 'Maloom nahi' };
+const HEALTH_PLAIN = { healthy: 'Healthy', loading: 'Starting', degraded: 'Problem', offline: 'Offline', unknown: 'Unknown' };
 const HEALTH_SPECIFIC = {
-  database: { offline: 'Database Connection Failed' }, ai: { offline: 'AI Service Band Hai', loading: 'AI Models load ho rahe hain' },
-  models: { offline: 'AI Model Load Nahi Hua', degraded: 'Kuch AI Models Load Nahi Hue', loading: 'Load ho rahe hain' },
-  cameras: { offline: 'Camera Offline', degraded: 'Kuch Cameras Offline', loading: 'Cameras jur rahe hain' },
-  sensors: { offline: 'Sensors Offline', degraded: 'Kuch Sensors Offline' }, liveUpdates: { offline: 'Live Updates Band Hain' },
+  database: { offline: 'Database Connection Failed' }, ai: { offline: 'AI service is offline', loading: 'AI models are loading' },
+  models: { offline: 'AI model not loaded', degraded: 'Some AI models are not loaded', loading: 'Loading' },
+  cameras: { offline: 'Camera Offline', degraded: 'Some cameras offline', loading: 'Cameras are connecting' },
+  sensors: { offline: 'Sensors Offline', degraded: 'Some sensors offline' }, liveUpdates: { offline: 'Live updates are off' },
 };
 for (const name of ['health', 'state', 'tick']) live.on(name, renderHealth);
 

@@ -6,7 +6,8 @@
   <header class="page-head">
     <span class="page-sub" id="camera-count"></span>
     <label class="row small dim"><input type="checkbox" id="heatmap-toggle"> AI heatmap (where fire/smoke was seen lately)</label>
-    <div class="seg push-right" role="tablist" aria-label="Show" id="feed-filter">
+    {% if user.is_admin %}<a class="btn btn-primary btn-sm push-right" href="{% url 'cameras' %}?add">+ Camera</a>{% endif %}
+    <div class="seg{% if not user.is_admin %} push-right{% endif %}" role="tablist" aria-label="Show" id="feed-filter">
       <button type="button" role="tab" class="seg-btn" aria-selected="true" data-filter="all">All</button>
       <button type="button" role="tab" class="seg-btn" aria-selected="false" data-filter="problems">Problems</button>
       <button type="button" role="tab" class="seg-btn" aria-selected="false" data-filter="CCTV">CCTV</button>
@@ -15,7 +16,42 @@
   </header>
   <div class="split">
     <section class="split-main" aria-label="Camera grid"><div id="video-wall"><p class="empty">Loading cameras…</p></div></section>
-    <aside class="panel split-side" id="camera-detail" aria-label="Selected camera"><p class="muted">Click a camera to see its details.</p></aside>
+    {% if form %}{% include "sentinel/_camera_form.html" %}{% else %}
+    <aside class="panel split-side" id="camera-detail" aria-label="Selected camera"><p class="muted">Click a camera to see its details.</p></aside>{% endif %}
   </div>
+  {% if user.is_admin %}
+  <section class="panel" aria-labelledby="setup-title">
+    <h2 id="setup-title" class="section-title">Edit or delete cameras</h2>
+    <div class="scroll">
+      <table class="data data-lg">
+        <thead><tr><th>Camera</th><th>Where</th><th>Stream</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody>
+          {% for camera, masked_url in setup_cameras %}
+            <tr>
+              <td><b>{{ camera.name }}</b><div class="tiny muted mono">{{ camera.id }} · {{ camera.feed_type }}</div></td>
+              <td>{{ camera.location_zone }}</td>
+              <td class="tiny dim">{{ camera.stream_format }}{% if masked_url %} · <span class="mono">{{ masked_url }}</span>{% else %} · no link yet (demo){% endif %}</td>
+              <td class="small {% if camera.status == 'Offline' %}text-red{% else %}text-green{% endif %}">{{ camera.status }}</td>
+              <td class="nowrap" style="text-align:right">
+                {% if user.is_admin %}
+                  <a class="btn btn-sm btn-ghost" href="{% url 'cameras' %}?edit={{ camera.id|urlencode }}">Edit</a>
+                  <form method="post" style="display:inline" data-confirm="Delete camera?"
+                        data-confirm-text="&quot;{{ camera.name }}&quot; is removed. Its old incidents stay in the history." data-confirm-label="Delete">
+                    {% csrf_token %}<button type="submit" name="delete" value="{{ camera.id }}" class="btn btn-sm btn-ghost btn-text-red">Delete</button>
+                  </form>
+                {% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="5" class="empty">No camera yet.{% if user.is_admin %} Press <b>+ Camera</b>.{% endif %}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <form method="post" id="delete-form" data-confirm="Delete camera?" data-confirm-label="Delete" data-text="&quot;{id}&quot; is removed. Its old incidents stay in the history.">
+    {% csrf_token %}<input type="hidden" name="delete"></form>
+  <datalist id="zone-list">{% for z in zones %}<option value="{{ z }}"></option>{% endfor %}</datalist>
+  {% endif %}
 </main>
 {% endblock %}

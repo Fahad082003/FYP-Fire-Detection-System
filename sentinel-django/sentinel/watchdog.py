@@ -1,9 +1,10 @@
 """Camera-lost watchdog (port of CameraWatchdog.cs, including audit fixes D-16 and D-17).
 
 A camera that was sending frames and goes silent (power cut in a fire, cable, crashed AI service) raises one "camera lost"
-incident per silent period. Watched: every camera seen since the server started, plus, from start-up, every camera with a
+alert (dashboard and activity log, no incident) per silent period. Watched: every camera seen since the server started, plus, from start-up, every camera with a
 stream link (the cameras the AI service reads), which gets CAMERA_STARTUP_GRACE_SECONDS to send its first frame.
-Simulated feeds without a link never alarm. CameraFeed.status follows the same rule: Offline when the silence crosses
+Simulated feeds without a link never alarm. Started without the AI (AI_ENABLED), a camera that never sent a frame
+does not alarm either; views.camera_stream then sets its status from the video. CameraFeed.status follows the same rule: Offline when the silence crosses
 CAMERA_LOST_SECONDS, Online on fresh frames.
 """
 import logging
@@ -31,6 +32,7 @@ class Watchdog:
         self._lost: set[str] = set()
         self._online: set[str] = set()  # status already written as Online by this process
         self._seeded: set[str] = set()  # watched since start-up but no frame yet: its status must not turn Online
+        self._lost_sensors: set[str] = set()  # announced; until their next reading
         self._started = timezone.now()
         self.simulated_at: datetime | None = None  # last frame or reading marked simulated (the health check's simulator state)
 
@@ -75,6 +77,8 @@ class Watchdog:
         with self._lock:
             snapshot = list(self._last_frame.items())
         for camera_id, last in snapshot:
+            if not settings.SENTINEL["AI_ENABLED"] and camera_id in self._seeded:
+                continue  # started without the AI: nobody reads this camera, so silence says nothing about it
             silent = (now - last).total_seconds()
             if silent > limit:
                 with self._lock:
@@ -99,12 +103,27 @@ class Watchdog:
         self.check_sensors(now)
 
     def check_sensors(self, now: datetime) -> None:
-        """One sensor-lost incident per outage; the episode lives in the database, so a restart does not repeat it."""
+        """One sensor-lost alert per outage (and once more after a restart, while it lasts)."""
         stale_after = timedelta(seconds=settings.SENTINEL["SENSOR_STALE_SECONDS"])
         if now - self._started < stale_after:
             return  # just started: gateways get one full window to report again
         for sensor_id in SensorNode.objects.filter(last_reading_at__lte=now - stale_after).values_list("id", flat=True):
-            alerts.sensor_lost(sensor_id, now)
+            with self._lock:
+                known = sensor_id in self._lost_sensors
+            if not known and alerts.sensor_lost(sensor_id, now):
+                with self._lock:
+                    self._lost_sensors.add(sensor_id)
+
+    def lost_sensors(self) -> set[str]:
+        with self._lock:
+            return set(self._lost_sensors)
+
+    def sensor_reported(self, sensor_id: str) -> bool:
+        """True when this reading ends an announced outage."""
+        with self._lock:
+            was_lost = sensor_id in self._lost_sensors
+            self._lost_sensors.discard(sensor_id)
+        return was_lost
 
     def run_forever(self) -> None:
         try:

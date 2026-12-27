@@ -239,8 +239,21 @@ class ApiTests(SentinelTestCase):
 
 
 class CameraTests(SentinelTestCase):
-    def lost(self) -> list[dict]:
-        return [i for i in self.incidents() if i["source"] == "CameraLost"]
+    def setUp(self):
+        super().setUp()
+        self.reported = []  # (camera id, its alert): a lost camera is an alert, never an incident
+        real, say = alerts.camera_lost, events.activity
+        def lost(camera_id, silent):
+            with mock.patch.object(events, "activity", side_effect=lambda level, message, zone=None: (
+                    self.reported.append((camera_id, level, message)), say(level, message, zone))):
+                real(camera_id, silent)
+        patcher = mock.patch.object(alerts, "camera_lost", lost)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(lambda: self.assertFalse(IncidentAlert.objects.filter(source="CameraLost").exists()))
+
+    def lost(self) -> list[str]:
+        return [camera_id for camera_id, _level, _message in self.reported]
 
     def status(self, camera_id) -> str:
         return self.op.get(f"/api/cameras/{camera_id}").json()["status"]
@@ -278,7 +291,7 @@ class CameraTests(SentinelTestCase):
         seen = admin.get("/api/cameras/cam-at").json()["streamUrl"]
         self.assertEqual(seen, "rtsp://***@10.0.0.21:554/live")  # was rtsp://***@ss@10.0.0.21:554/live
         self.client.force_login(self.admin)
-        page = self.client.get("/devices").content.decode()
+        page = self.client.get("/cameras").content.decode()
         self.assertNotIn("p@ss", page)
         self.assertIn("rtsp://***@10.0.0.21:554/live", page)
         admin.put("/api/cameras/cam-at", {**body, "name": "At Gate 2", "streamUrl": seen}, format="json")
@@ -367,39 +380,7 @@ class CameraTests(SentinelTestCase):
         self.assertEqual(self.post_frame(**fire("cam-lobby")).status_code, 202)  # no stale marker, lock released
         self.assertEqual(IncidentAlert.objects.get().zone, "Ground Floor - Lobby")
 
-    def test_a_delete_waits_for_camera_lost_of_that_camera(self):
-        """Watchdog race: a delete between camera_lost's lookup and its insert failed with an FK violation. Stubs only."""
-        order, inside, release = [], threading.Event(), threading.Event()
-        found = mock.Mock(id="cam-race", location_zone="Ground Floor - Lobby")
-        found.name = "Race"
-
-        def upsert(draft):  # camera_lost has found the camera and is about to insert its incident
-            inside.set()
-            release.wait(10)
-            order.append("incident")
-            return mock.Mock(), "created"
-
-        lost = threading.Thread(target=alerts.camera_lost, args=("cam-race", 11))
-        delete = threading.Thread(target=services.delete_camera, args=(mock.Mock(id="cam-race", delete=lambda: order.append("deleted")),))
-        with mock.patch.object(alerts, "CameraFeed") as feeds, mock.patch.object(alerts, "IncidentAlert") as incidents, \
-                mock.patch.object(alerts, "upsert_incident", upsert), mock.patch.object(alerts, "publish_incident"):
-            feeds.objects.filter.return_value.first.return_value = found
-            incidents.objects.filter.return_value.exists.return_value = False
-            try:
-                lost.start()
-                self.assertTrue(inside.wait(10))
-                delete.start()
-                delete.join(0.5)
-                self.assertTrue(delete.is_alive())  # blocked: the row cannot vanish under camera_lost
-            finally:  # a failed assertion must not leave threads waiting or the patches gone under them
-                release.set()
-                lost.join(10)
-                if delete.ident:  # started
-                    delete.join(10)
-        self.assertFalse(lost.is_alive() or delete.is_alive())
-        self.assertEqual(order, ["incident", "deleted"])
-
-    def test_silent_camera_raises_one_camera_lost_alert_high_while_its_zone_burns(self):
+    def test_silent_camera_raises_one_critical_alert_while_its_zone_burns_and_no_incident(self):
         self.post_frame(**fire("cam-server"))
         self.post_frame(cameraId="cam-lobby", frameWidth=1280, frameHeight=720, detections=[])
         now = timezone.now()
@@ -407,16 +388,13 @@ class CameraTests(SentinelTestCase):
         self.assertEqual(self.lost(), [])
         watchdog.check(now + timedelta(seconds=31))
         watchdog.check(now + timedelta(seconds=40))  # still silent: no second alert
-        lost = self.lost()
-        self.assertEqual([i["severity"] for i in lost if i["cameraId"] == "cam-server"], ["High"])  # a fire is open in its zone
-        self.assertEqual([i["severity"] for i in lost if i["cameraId"] == "cam-lobby"], ["Medium"])
-        self.assertFalse(any(i["cameraId"] == "drone-01" for i in lost))  # never connected: no alarm
-        self.assertIn("Camera lost", lost[0]["message"])
-        # Back online, then silent again: the open camera-lost incident is updated, not duplicated.
+        self.assertEqual({c: level for c, level, _ in self.reported}, {"cam-server": "critical", "cam-lobby": "warning"})  # drone-01: never connected
+        self.assertEqual(len(self.reported), 2)
+        self.assertTrue(all(m.startswith("Camera lost") for _, _, m in self.reported))
         watchdog.frame_received("cam-server", now + timedelta(seconds=41))
         watchdog.check(now + timedelta(seconds=42))
         watchdog.check(now + timedelta(seconds=80))
-        self.assertEqual(len([i for i in self.lost() if i["cameraId"] == "cam-server"]), 1)
+        self.assertEqual(self.lost().count("cam-server"), 2)  # back, then a new silent period
 
     def test_status_goes_online_on_frames_offline_after_the_lost_timeout_and_back_online_on_reconnect(self):
         CameraFeed.objects.filter(pk="cam-lobby").update(status="Offline")  # e.g. left over from before
@@ -431,7 +409,6 @@ class CameraTests(SentinelTestCase):
         self.post_frame(cameraId="cam-lobby", frameWidth=640, frameHeight=480)
         watchdog.check(timezone.now())
         self.assertEqual(self.status("cam-lobby"), "Online")  # reconnect -> Online
-        self.assertTrue(any(i["cameraId"] == "cam-lobby" for i in self.lost() if not i["isResolved"]))  # reconnect does not close it
 
     def test_after_a_restart_a_stale_offline_status_is_corrected_by_the_first_frames(self):
         CameraFeed.objects.filter(pk="cam-server").update(status="Offline")
@@ -453,9 +430,9 @@ class CameraTests(SentinelTestCase):
         restarted.watch_streaming_cameras(start)
         restarted.check(start + timedelta(seconds=5))
         restarted.check(start + timedelta(seconds=30))
-        self.assertNotIn("cam-dead", [i["cameraId"] for i in self.lost()])  # inside the 60 s grace period
+        self.assertNotIn("cam-dead", self.lost())  # inside the 60 s grace period
         restarted.check(start + timedelta(seconds=61))
-        lost = [i["cameraId"] for i in self.lost()]
+        lost = self.lost()
         self.assertIn("cam-dead", lost)
         self.assertEqual(self.status("cam-dead"), "Offline")
         self.assertNotIn("cam-lobby", lost)  # demo camera without a stream link: never watched at start-up
@@ -488,7 +465,7 @@ class CameraTests(SentinelTestCase):
         watchdog.check(now)
         watchdog.frame_received("cam-server", now + timedelta(seconds=25))
         watchdog.check(now + timedelta(seconds=31))
-        self.assertEqual([i["cameraId"] for i in self.lost()], ["cam-lobby"])
+        self.assertEqual(self.lost(), ["cam-lobby"])
         self.assertEqual((self.status("cam-lobby"), self.status("cam-server")), ("Offline", "Online"))
 
     def test_a_camera_that_reconnects_while_its_fire_burns_keeps_one_fire_incident(self):
@@ -498,7 +475,7 @@ class CameraTests(SentinelTestCase):
         self.post_frame(**fire("cam-server"))  # back, the fire is still there
         watchdog.check(timezone.now())
         incidents = [i for i in self.incidents() if i["cameraId"] == "cam-server"]
-        self.assertEqual(sorted(i["source"] for i in incidents), ["CameraLost", "Vision"])
+        self.assertEqual(sorted(i["source"] for i in incidents), ["Vision"])
         self.assertEqual(self.status("cam-server"), "Online")
 
 
@@ -597,6 +574,8 @@ class FloorPlanTests(SentinelTestCase):
         self.assertEqual({"Opened", "Escalated"} <= {entry["type"] for entry in logs}, True)
         [measurement] = [entry for entry in logs if entry["type"] == "FireMeasurement"]
         self.assertEqual(measurement["fireAreaPercent"], 1.09)  # 100*100 / (1280*720) = 1.085 %
+        listed = {e["type"] for e in self.op.get(f"/api/incidents/logs?incidentId={incident['id']}&technical=false").json()}
+        self.assertTrue(listed and not listed & {"FireMeasurement", "SmokeMeasurement", "SensorRecovered"})
         filtered = self.op.get(f"/api/incidents/logs?incidentId={incident['id']}&type=FireMeasurement").json()
         self.assertTrue(filtered and all(entry["type"] == "FireMeasurement" for entry in filtered))
         # Simulated input never switches relays (Alerts__AutoSprinklerOnSimulatedData is off by default).
@@ -1010,12 +989,17 @@ class HumanConfirmationTests(SentinelTestCase):
 
 
 class SensorStaleTests(SentinelTestCase):
-    """No valid reading for SENSOR_STALE_SECONDS (60) = Stale: one sensor-lost incident per outage, its recovery logged once by
+    """No valid reading for SENSOR_STALE_SECONDS (60) = Stale: one alert per outage (never an incident), its recovery announced once by
     the next reading, never a sprinkler or a notification. Time passes by moving LastReadingAt back, never by waiting."""
 
     def setUp(self):
         super().setUp()
         watchdog._started -= timedelta(hours=1)  # long running: the start-up window is tested on its own
+        self.said = []
+        patcher = mock.patch.object(events, "activity", side_effect=lambda level, message, zone=None: self.said.append((level, message)))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(lambda: self.assertFalse(IncidentAlert.objects.filter(source="SensorLost").exists()))
 
     def read(self, sensor_id, value):
         return self.sensor.post(f"/api/iot/sensors/{sensor_id}/readings", {"value": value}, format="json")
@@ -1024,7 +1008,10 @@ class SensorStaleTests(SentinelTestCase):
         SensorNode.objects.filter(pk=sensor_id).update(last_reading_at=timezone.now() - timedelta(seconds=seconds))
 
     def lost(self, sensor_id):
-        return list(IncidentAlert.objects.filter(source="SensorLost", sensor_id=sensor_id).order_by("id"))
+        return [(level, message) for level, message in self.said if message.startswith("Sensor lost") and f"sensor {sensor_id} " in message]
+
+    def recovered(self):
+        return [message for _, message in self.said if "reports again" in message]
 
     def state(self, sensor_id):
         return self.sensor.get(f"/api/iot/sensors/{sensor_id}").json()["state"]
@@ -1047,39 +1034,30 @@ class SensorStaleTests(SentinelTestCase):
         watchdog.check(timezone.now())
         self.assertEqual((self.state("temp-a1"), len(self.lost("temp-a1"))), ("Stale", 1))
 
-    def test_a_sensor_that_never_reported_is_shown_stale_but_raises_no_incident(self):
+    def test_a_sensor_that_never_reported_is_shown_stale_but_raises_no_alert(self):
         self.assertEqual(self.state("temp-c1"), "Stale")  # no reading is not an "all clear"
         snapshot = self.op.get("/api/dashboard/snapshot").json()
         self.assertEqual({s["state"] for s in snapshot["sensors"]}, {"Stale"})  # seeded sensors have never reported
         self.assertEqual(snapshot["system"]["level"], "nominal")  # unchanged: the level follows alarms, not staleness
         watchdog.check(timezone.now() + timedelta(hours=1))
-        self.assertFalse(IncidentAlert.objects.filter(source="SensorLost").exists())  # like a camera that never connected
+        self.assertEqual(self.said, [])  # like a camera that never connected
 
-    def test_one_incident_per_outage_recovery_once_and_a_later_outage_is_a_new_episode(self):
+    def test_one_alert_per_outage_recovery_once_and_a_later_outage_is_new(self):
         self.read("smoke-a1", 18)
         self.silence("smoke-a1", 61)
         last = SensorNode.objects.get(pk="smoke-a1").last_reading_at
         for _ in range(4):
             watchdog.check(timezone.now())
-        [episode] = self.lost("smoke-a1")
-        self.assertEqual((episode.severity, episode.is_resolved, episode.zone), ("Medium", False, "Ground Floor - Lobby"))
-        self.assertIn(f"Sensor unavailable: no valid reading from Smoke sensor smoke-a1 since {last:%Y-%m-%d %H:%M:%S} UTC", episode.message)
-        self.assertEqual(IncidentLog.objects.filter(incident=episode, type=IncidentLogType.OPENED).count(), 1)
+        self.assertEqual(self.lost("smoke-a1"), [
+            ("warning", f"Sensor lost: no valid reading from Smoke sensor smoke-a1 since {last:%Y-%m-%d %H:%M:%S} UTC")])
         self.assertEqual(self.read("smoke-a1", 19).json()["state"], "Normal")
         self.read("smoke-a1", 20)
         watchdog.check(timezone.now())
-        recovered = IncidentLog.objects.filter(type=IncidentLogType.SENSOR_RECOVERED)
-        self.assertEqual([(r.incident_id, r.details) for r in recovered], [(episode.id, "smoke-a1 reports again: 19ppm")])
-        self.assertFalse(IncidentAlert.objects.get(pk=episode.id).is_resolved)  # history kept; the operator resolves it
-        # 61 s pass again; the first outage was opened before the recovery reading, so move it back with the clock.
-        IncidentAlert.objects.filter(pk=episode.id).update(timestamp=timezone.now() - timedelta(seconds=120))
+        self.assertEqual(self.recovered(), ["smoke-a1 reports again: 19ppm"])
         self.silence("smoke-a1", 61)
         watchdog.check(timezone.now())
         watchdog.check(timezone.now())
-        restarted = Watchdog()  # a new process: the open episode is read from the database, not repeated
-        restarted._started -= timedelta(hours=1)
-        restarted.check(timezone.now())
-        self.assertEqual([i.id == episode.id for i in self.lost("smoke-a1")], [True, False])
+        self.assertEqual(len(self.lost("smoke-a1")), 2)
 
     def test_after_a_restart_gateways_get_one_full_window_to_report(self):
         self.read("temp-b1", 21)
@@ -1097,7 +1075,7 @@ class SensorStaleTests(SentinelTestCase):
             watchdog.check(timezone.now())
             self.read("temp-a1", 22)
         self.assertEqual(len(self.lost("temp-a1")), 1)
-        self.assertEqual(IncidentLog.objects.filter(type=IncidentLogType.SENSOR_RECOVERED).count(), 1)
+        self.assertEqual(len(self.recovered()), 1)
         relay.assert_not_called()
         notify.assert_not_called()
         self.assertFalse(SmartSprinkler.objects.filter(is_active=True).exists())
@@ -1109,9 +1087,9 @@ class SensorStaleTests(SentinelTestCase):
         with mock.patch.object(sprinklers, "auto_activate_zone") as relay:
             self.silence("temp-a1", 120)
             watchdog.check(timezone.now())
-            [episode] = self.lost("temp-a1")
-            self.assertEqual(episode.severity, "High")  # a sensor that dies in a fire may have burnt
-            self.assertIn("last reading was over the limit", episode.message)
+            [(level, message)] = self.lost("temp-a1")
+            self.assertEqual(level, "critical")  # a sensor that dies in a fire may have burnt
+            self.assertIn("last reading was over the limit", message)
             relay.assert_not_called()
             # A stale sensor in the zone does not weaken a camera fire there.
             self.post_frame(cameraId="cam-lobby", frameWidth=640, frameHeight=480, fireSeverity="Critical",
@@ -1154,7 +1132,7 @@ class SensorStaleTests(SentinelTestCase):
 
 class CameraLinkedAtRuntimeTests(SentinelTestCase):
     """B-2: a camera given a stream link while the server runs is watched like one found at start-up: 60 s for the AI
-    service's camera sync plus the 60 s start-up grace, then one "camera lost" incident if no first frame came."""
+    service's camera sync plus the 60 s start-up grace, then one "camera lost" alert if no first frame came."""
 
     def camera(self, camera_id, url="rtsp://10.0.0.99/live", method="post"):
         body = {"id": camera_id, "name": camera_id, "feedType": "CCTV", "streamUrl": url, "streamFormat": "Simulated",
@@ -1165,8 +1143,21 @@ class CameraLinkedAtRuntimeTests(SentinelTestCase):
             r = self.admin_client.put(f"/api/cameras/{camera_id}", body, format="json")
         self.assertIn(r.status_code, (200, 201), r.content)
 
+    def setUp(self):
+        super().setUp()
+        self.reported = []  # (camera id, its alert): a lost camera is an alert, never an incident
+        real, say = alerts.camera_lost, events.activity
+        def lost(camera_id, silent):
+            with mock.patch.object(events, "activity", side_effect=lambda level, message, zone=None: (
+                    self.reported.append((camera_id, level, message)), say(level, message, zone))):
+                real(camera_id, silent)
+        patcher = mock.patch.object(alerts, "camera_lost", lost)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(lambda: self.assertFalse(IncidentAlert.objects.filter(source="CameraLost").exists()))
+
     def lost(self):
-        return list(IncidentAlert.objects.filter(source="CameraLost").order_by("id"))
+        return self.reported
 
     def status(self, camera_id):
         return CameraFeed.objects.get(pk=camera_id).status
@@ -1179,10 +1170,7 @@ class CameraLinkedAtRuntimeTests(SentinelTestCase):
             self.assertEqual(self.lost(), [])
             for seconds in (121, 125, 300):
                 watchdog.check(start + timedelta(seconds=seconds))
-        [incident] = self.lost()
-        self.assertEqual((incident.camera_id, incident.severity, incident.fire_detected), ("cam-new", "Medium", False))
-        self.assertEqual(incident.message, "Camera lost: no first frame from cam-new; check its stream link")
-        self.assertEqual(IncidentLog.objects.filter(incident=incident, type=IncidentLogType.OPENED).count(), 1)
+        self.assertEqual(self.lost(), [("cam-new", "warning", "Camera lost: no first frame from cam-new; check its stream link")])
         self.assertEqual((self.status("cam-new"), self.status("cam-lobby"), self.status("cam-server")), ("Offline", "Online", "Online"))
         notify.assert_not_called()  # a lost camera is not an emergency
         relay.assert_not_called()
@@ -1207,8 +1195,8 @@ class CameraLinkedAtRuntimeTests(SentinelTestCase):
         watchdog.check(t + timedelta(seconds=5))
         self.assertEqual((self.lost(), self.status("cam-new")), ([], "Online"))
         watchdog.check(t + timedelta(seconds=11))  # not pushed back to 120 s by the edit
-        [incident] = self.lost()
-        self.assertRegex(incident.message, r"^Camera lost: no frames from cam-new for 1\d s$")
+        [(_, _, message)] = self.lost()
+        self.assertRegex(message, r"^Camera lost: no frames from cam-new for 1\d s$")
 
     def test_a_camera_without_a_link_is_watched_once_it_gets_one(self):
         self.camera("cam-new", url="")
@@ -1219,7 +1207,7 @@ class CameraLinkedAtRuntimeTests(SentinelTestCase):
         watchdog.check(linked + timedelta(seconds=119))
         self.assertEqual(self.lost(), [])
         watchdog.check(linked + timedelta(seconds=121))
-        self.assertEqual([i.camera_id for i in self.lost()], ["cam-new"])
+        self.assertEqual([a[0] for a in self.lost()], ["cam-new"])
 
     def test_a_camera_deleted_and_re_added_under_the_same_id_is_watched_afresh(self):
         start = timezone.now()
@@ -1229,9 +1217,9 @@ class CameraLinkedAtRuntimeTests(SentinelTestCase):
         added = timezone.now()
         self.camera("cam-new")
         watchdog.check(added + timedelta(seconds=119))
-        self.assertEqual(len(self.lost()), 1)  # the first one, kept in the history without its camera
+        self.assertEqual(len(self.lost()), 1)  # the first one
         watchdog.check(added + timedelta(seconds=121))
-        self.assertEqual([i.camera_id for i in self.lost()], [None, "cam-new"])
+        self.assertEqual([a[0] for a in self.lost()], ["cam-new", "cam-new"])
 
     def test_a_fire_on_another_camera_still_alarms_while_a_camera_is_lost(self):
         start = timezone.now()

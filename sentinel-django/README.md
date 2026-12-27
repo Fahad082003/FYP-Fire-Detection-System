@@ -67,7 +67,7 @@ Dark UI ("Fire Safety Command Center"). Har page par upar header bar: page ka na
 | | Reports & Analytics (pehle Reports) | `/reports` | totals, per-day chart, severity, source ("Crowd" samet), aur "Model accuracy" (`ai-service/reports/**/report.json` se; incident totals accuracy nahi) |
 | CONFIGURATION | AI Settings (pehle AI Service) | `/ai` | service status, har model ka "Detection threshold" slider 0.25–0.55 (Apply sirf Admin), camera sources, "Test with a picture" |
 | | **Notifications** (naya) | `/notifications` | "Notifications & System Health": health cards (har 10 s `GET /api/system/health` se), alert channels table, Firebase panel, "Recent notification activity" |
-| | Settings (sirf Admin) | `/devices` | cameras add/edit/delete |
+| | Live Cameras: + Camera (sirf Admin) | `/cameras?add` | cameras add/edit/delete; purana `/devices` yahin le aata hai |
 
 System health ab AI page par nahi, Notifications par hai. Alert channels aur Firebase panel bhi Notifications par hain. Kamron ke log aur exit crowding Occupancy & Heatmap par hain (Floor Plan par nahi).
 
@@ -211,7 +211,7 @@ AI Settings par slider (0.25–0.55, step 0.01) `PUT /api/ai/sensitivity` bhejta
 
 - **Frames**: AI service har analysed frame `/api/detections` par bhejti hai. Delete hue camera ke frames ko 404 milta hai (10 min tak memory mein yaad), is liye AI service us camera ko foran rok deti hai. Kabhi register na hue camera ke frames phir bhi "Unassigned" alert dete hain (fail-safe).
 - **Camera delete aur frames**: `process_detection` aur `delete_camera` ek hi per-camera lock (`camera:<id>`) lete hain. Frame ya to delete se pehle poora handle hota hai ya delete ke baad 404 pata hai — kabhi apni camera row ke baghair evaluate nahi hota.
-- **Watchdog** (har 2 s): jo camera frames bhej raha tha aur 10 s khamosh rahe, use ek "Camera lost" incident milta hai (us zone mein fire incident khula ho to High, warna Medium) aur status `Offline`. Naye frames phir `Online` karte hain. Reconnect kabhi khule fire ya camera-lost incident ko resolve nahi karta. `camera_lost` bhi wahi `camera:<id>` lock leta hai, is liye delete ke saath race mein FK error nahi aata.
+- **Watchdog** (har 2 s): jo camera frames bhej raha tha aur 10 s khamosh rahe, us ka dashboard par "Camera offline" alert aata hai (incident nahi banta) aur status `Offline` hota hai. Naye frames phir `Online` karte hain. Reconnect kabhi khule fire incident ko resolve nahi karta. `camera_lost` bhi wahi `camera:<id>` lock leta hai, is liye delete ke saath race mein FK error nahi aata.
 - **Start-up reconciliation** (audit D-17): server start par har stream link wala camera aise dekha jata hai jaise 50 s pehle dekha gaya ho, is liye restart ke dauran mara hua camera 60 s grace ke baad report hota hai.
 - **Banner** (`shell.js`, audit D-15 / IL-9): pehle khule incidents ("CRITICAL ALERT · n OPEN" / "ELEVATED RISK · n OPEN"), saath monitoring ka masla. Incident na ho to banner sirf tab hara jab kuch ghalat na ho. Warna is tarteeb se: LIVE LINK DOWN (pehla snapshot aane tak bhi) → AI STATUS UNKNOWN → AI OFFLINE → AI MODEL MISSING → CAMERA OFFLINE → AI DATA STALE (kisi camera ke frames 8–120 s pehle ruke). AI status har 10 s poll hota hai; purane jawab naye ko overwrite nahi karte.
 
@@ -238,7 +238,7 @@ Taaza nateeje (2026-11-04): Django **288/288**, AI service **57/57** (asli model
 |---|---|
 | Camera add → AI frames bheje | 59.9 s (AI ka 60 s camera sync) |
 | `fire-test.avi` mein asli aag → fire incident | 12.6 s (runs mein 3.6–66 s tak badla) |
-| Camera band → AI health `error` / camera-lost incident / `Offline` | 1.1 s / 11.6 s (High: zone mein fire khula) / 11.6 s |
+| Camera band → AI health `error` / `Offline` | 1.1 s / 11.6 s |
 | Camera wapas → `Online` (incidents khule rehte hain) | 4.2 s |
 | AI band → `/api/ai/status` offline / camera `Offline` | 2.1 s / 7.9 s |
 | AI restart → frames phir | 4.1 s |

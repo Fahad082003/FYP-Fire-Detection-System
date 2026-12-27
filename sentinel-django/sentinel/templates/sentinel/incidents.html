@@ -25,8 +25,9 @@
           <select class="input input-sm" id="history-incident" aria-label="Incident"><option value="">All incidents</option></select>
           <select class="input input-sm" id="history-type" aria-label="Event type">
             <option value="">All event types</option>
-            <option>Opened</option><option>Escalated</option><option>Resolved</option><option>FireMeasurement</option><option>SmokeMeasurement</option>
-            <option>PersonInDanger</option><option>EvacuationRoute</option><option>FireGrowth</option><option>RiskWarning</option><option>FalseAlarm</option><option>SensorRecovered</option><option>Corroborated</option>
+            <option value="Opened">Opened</option><option value="Escalated">Escalated</option><option value="Resolved">Resolved</option>
+            <option value="FalseAlarm">False alarm</option><option value="PersonInDanger">Person in danger</option><option value="FireGrowth">Fire growing</option>
+            <option value="RiskWarning">Risk warning</option><option value="EvacuationRoute">Evacuation route</option><option value="Corroborated">Confirmed by sensor</option>
           </select>
         </div>
         <div id="history-chart"></div>

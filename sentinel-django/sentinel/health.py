@@ -17,8 +17,8 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from . import ai_client, events, services
-from .alerts import stale_episode
 from .rules import is_stale, sensor_state
+from .models import CameraStatus
 from .watchdog import watchdog
 
 log = logging.getLogger("sentinel.health")
@@ -131,6 +131,8 @@ def camera(c, now, last, lost: bool, seeded: bool, ai_camera: dict | None, ai_lo
         return out("disconnected", "offline", f"AI cannot read the stream: {ai_camera.get('error')}")
     if age is not None and age <= FRAME_STALE_SECONDS:
         return out("connected", "healthy", f"Frames arriving (last {age} s ago).")
+    if not settings.SENTINEL["AI_ENABLED"] and age is None and c.stream_url and c.status == CameraStatus.OFFLINE:  # views.camera_stream
+        return out("disconnected", "offline", "Its video could not be opened.")
     if ai_state in ("starting", "reconnecting") or (ai_loading and c.stream_url) or (seeded and not lost):  # the AI reads linked ones
         return out("recovering", "loading", f"Recovering: {since}, " + (
             "AI is reconnecting to the stream." if ai_state == "reconnecting" else "waiting for the AI service's first frames."))
@@ -165,7 +167,7 @@ def cameras(now, ai: dict) -> dict:
 
 
 def sensors(now) -> dict:
-    entries = []
+    entries, lost = [], watchdog.lost_sensors()
     for s in services.sensors():
         entry = {"id": s.id, "type": s.type, "zone": s.location_zone, "value": s.current_value, "unit": s.unit,
                  "reading": sensor_state(s), "lastReadingAt": s.last_reading_at}
@@ -173,7 +175,7 @@ def sensors(now) -> dict:
             entry.update(state="offline", status="offline", message="Never reported.")
         elif not is_stale(s, now):
             entry.update(state="reporting", status="healthy", message=f"Reporting ({s.current_value:g} {s.unit}, {entry['reading']}).")
-        elif stale_episode(s):  # the watchdog has raised its "sensor lost" incident
+        elif s.id in lost:  # the watchdog has announced it
             entry.update(state="offline", status="offline", message=f"Lost: no reading for {_seconds(now, s.last_reading_at)} s.")
         else:
             entry.update(state="stale", status="degraded", message=f"Stale: no reading for {_seconds(now, s.last_reading_at)} s.")

@@ -36,6 +36,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 DJANGO, AI = ROOT / "sentinel-django", ROOT / "ai-service"
 DJANGO_PORT = 5291
+VIDEO_PORT = 8091  # ai-service\tools\video_relay.py; config/settings.py VIDEO_RELAY_URL
 CHECK_SECONDS = 1
 STOP_SECONDS = 10  # graceful stop wait before a child is terminated
 HEALTH_TIMEOUT_SECONDS = 2
@@ -480,6 +481,9 @@ def default_children(simulator: bool = False) -> list[dict]:
         children.append({"name": "ai", "cwd": str(AI), "port": port, "cmd": [str(ai_python), "-m", "sentinel_ai"],
                          "env": {"SENTINEL_DEVICE_KEY": key}, "health": f"http://{host}:{port}/health", "restart": policy,
                          "hang": hang})
+        children.append({"name": "video", "cwd": str(AI), "port": VIDEO_PORT, "restart": policy,
+                         "cmd": [str(ai_python), str(AI / "tools" / "video_relay.py")],
+                         "env": {"SENTINEL_DEVICE_KEY": key, "SENTINEL_VIDEO_PORT": str(VIDEO_PORT)}})
     if simulator:
         sensor_key = env_value("Device__SensorApiKey")
         if not key or not sensor_key:

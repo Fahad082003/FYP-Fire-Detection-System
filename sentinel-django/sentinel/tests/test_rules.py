@@ -1,14 +1,49 @@
 """Pure rules, no database. Ports of AlertRulesTests.cs and EvacuationRouterTests.cs."""
+from datetime import timedelta
+from unittest import mock
+
+from django.conf import settings
 from django.test import SimpleTestCase
+from django.utils import timezone
 
 from sentinel import geometry
 from sentinel.models import FloorPlanElement, SensorNode, SensorType
-from sentinel.rules import classify_detection, is_emergency, sensor_state
+from sentinel.rules import camera_link, classify_detection, is_emergency, mask_credentials, sensor_state
 from sentinel.validation import PayloadError, validate
+from sentinel.watchdog import Watchdog
 
 
 def frame(fire=False, fire_severity=None, humans=0, danger=0, smoke=False) -> dict:
     return {"fireDetected": fire, "fireSeverity": fire_severity, "humanCount": humans, "dangerCount": danger, "smokeDetected": smoke}
+
+
+class CameraLinkTests(SimpleTestCase):
+    def test_links_of_each_maker(self):
+        self.assertEqual(camera_link("imou", "192.168.1.2", "ABC123", 3),
+                         "rtsp://admin:ABC123@192.168.1.2:554/cam/realmonitor?channel=3&subtype=0")
+        self.assertEqual(camera_link("hikvision", "192.168.1.2", "ABC123", 2), "rtsp://admin:ABC123@192.168.1.2:554/Streaming/Channels/201")
+
+    def test_a_password_with_special_characters_is_encoded_and_masked(self):
+        link = camera_link("imou", "10.0.0.5", "p@s/s#1", 1)
+        self.assertTrue(link.startswith("rtsp://admin:p%40s%2Fs%231@10.0.0.5:554/"))
+        self.assertEqual(mask_credentials(link), "rtsp://***@10.0.0.5:554/cam/realmonitor?channel=1&subtype=0")
+
+
+class WatchdogWithoutAiTests(SimpleTestCase):
+    def lost(self, ai_enabled, frame=False):
+        dog, now = Watchdog(), timezone.now()
+        dog.camera_linked("cam-x", now)
+        if frame:
+            dog.frame_received("cam-x", now)
+        with mock.patch.dict(settings.SENTINEL, {"AI_ENABLED": ai_enabled}), mock.patch("sentinel.watchdog.alerts.camera_lost") as lost, \
+                mock.patch.object(dog, "check_sensors"):
+            dog.check(now + timedelta(seconds=300))
+        return lost.call_count
+
+    def test_a_camera_nobody_reads_is_lost_only_when_the_ai_should_read_it(self):
+        self.assertEqual(self.lost(ai_enabled=True), 1)
+        self.assertEqual(self.lost(ai_enabled=False), 0)
+        self.assertEqual(self.lost(ai_enabled=False, frame=True), 1)  # it did send frames and stopped
 
 
 class AlertRulesTests(SimpleTestCase):

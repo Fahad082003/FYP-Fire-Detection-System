@@ -66,7 +66,7 @@ class PasswordTests(SentinelTestCase):
 class PageTests(SentinelTestCase):
     def test_pages_need_a_login_and_the_login_page_signs_in(self):
         client = Client(enforce_csrf_checks=True)
-        for page in ("/", "/floor-plans", "/ai", "/devices"):
+        for page in ("/", "/floor-plans", "/ai", "/cameras", "/sensors", "/sprinklers"):
             self.assertRedirects(client.get(page), f"/login?next={page}", fetch_redirect_response=False)
         login = client.get("/login")
         token = login.cookies["csrftoken"].value
@@ -97,53 +97,66 @@ class PageTests(SentinelTestCase):
         r = client.post("/api/incidents/dispatch", {"zone": "Ground Floor - Lobby"}, content_type="application/json", HTTP_X_CSRFTOKEN=token)
         self.assertEqual(r.status_code, 201)
 
-    def test_only_admins_change_cameras_on_the_devices_page(self):
+    def test_only_admins_change_cameras_on_the_cameras_page(self):
         self.client.force_login(self.operator)
-        self.assertNotContains(self.client.get("/devices"), "+ Camera")
-        self.assertEqual(self.client.post("/devices", {"delete": "cam-lobby"}).status_code, 403)
+        self.assertNotContains(self.client.get("/cameras"), "+ Camera")
+        self.assertEqual(self.client.post("/cameras", {"delete": "cam-lobby"}).status_code, 403)
         self.client.force_login(self.admin)
         form = {"id": "cam-gate", "name": "Main Gate", "feed_type": "CCTV", "location_zone": "Ground Floor - Gate",
                 "stream_url": "", "stream_format": "Simulated"}
-        self.assertContains(self.client.post("/devices?add", {**form, "location_zone": "Gate"}), "Floor - Area")  # validation shown
-        self.assertRedirects(self.client.post("/devices?add", form), "/devices", fetch_redirect_response=False)
-        self.assertContains(self.client.get("/devices"), '<td><b>Main Gate</b>', html=False)
-        self.assertRedirects(self.client.post("/devices", {"delete": "cam-gate"}), "/devices", fetch_redirect_response=False)
-        page = self.client.get("/devices")
+        self.assertContains(self.client.post("/cameras?add", {**form, "location_zone": "Gate"}), "Floor - Area")  # validation shown
+        self.assertRedirects(self.client.post("/cameras?add", form), "/cameras", fetch_redirect_response=False)
+        self.assertContains(self.client.get("/cameras"), '<td><b>Main Gate</b>', html=False)
+        self.assertRedirects(self.client.post("/cameras", {"delete": "cam-gate"}), "/cameras", fetch_redirect_response=False)
+        page = self.client.get("/cameras")
         self.assertNotContains(page, '<td><b>Main Gate</b>', html=False)
         self.assertContains(page, "Camera deleted: Main Gate")
+
+    def test_the_easy_form_makes_the_link_and_the_old_settings_address_leads_to_the_cameras(self):
+        self.client.force_login(self.admin)
+        self.assertRedirects(self.client.get("/devices?add"), "/cameras?add", fetch_redirect_response=False)
+        form = {"id": "cam-nvr", "name": "NVR 2", "feed_type": "CCTV", "location_zone": "Ground Floor - Gate", "maker": "imou",
+                "camera_ip": "10.0.0.5", "camera_password": "p@ss", "camera_channel": "2", "stream_format": "Simulated"}
+        self.assertContains(self.client.post("/cameras?add", {**form, "camera_ip": "10.0.0"}), "Enter the IP address")
+        self.assertRedirects(self.client.post("/cameras?add", form), "/cameras", fetch_redirect_response=False)
+        made = CameraFeed.objects.get(pk="cam-nvr")
+        self.assertEqual((made.stream_url, made.stream_format),
+                         ("rtsp://admin:p%40ss@10.0.0.5:554/cam/realmonitor?channel=2&subtype=0", "Mjpeg"))
+        self.assertNotContains(self.client.get("/cameras?edit=cam-nvr"), "p%40ss")
 
     def test_a_zone_already_in_use_is_accepted_even_without_the_floor_area_format(self):
         SmartSprinkler.objects.filter(pk="spr-a1").update(zone="Zone A")  # an older database's zone names
         self.client.force_login(self.admin)
         form = {"id": "cam-hall", "name": "Hall", "feed_type": "CCTV", "stream_url": "", "stream_format": "Simulated"}
-        self.assertRedirects(self.client.post("/devices?add", {**form, "location_zone": "Zone A"}), "/devices", fetch_redirect_response=False)
+        self.assertRedirects(self.client.post("/cameras?add", {**form, "location_zone": "Zone A"}), "/cameras", fetch_redirect_response=False)
         self.assertEqual(CameraFeed.objects.get(pk="cam-hall").location_zone, "Zone A")
-        self.assertContains(self.client.post("/devices?add", {**form, "id": "cam-x", "location_zone": "Zone Q"}), "already in use")  # new: needs a dash
+        self.assertContains(self.client.post("/cameras?add", {**form, "id": "cam-x", "location_zone": "Zone Q"}), "already in use")  # new: needs a dash
 
     def test_admins_add_and_delete_sensors_and_sprinklers_and_operators_cannot(self):
         self.client.force_login(self.operator)
-        page = self.client.get("/devices")
-        self.assertContains(page, "smoke-a1")
-        self.assertNotContains(page, "Add sensor")
-        self.assertEqual(self.client.post("/devices", {"kind": "sensor", "delete": "smoke-a1"}).status_code, 403)
+        page = self.client.get("/sensors?add")
+        self.assertNotContains(page, "+ Sensor")
+        self.assertEqual(self.client.post("/sensors", {"delete": "smoke-a1"}).status_code, 403)
         self.client.force_login(self.admin)
-        sensor = {"kind": "sensor", "id": "smoke-d1", "type": "Smoke", "threshold": "300", "location_zone": "Ground Floor - Lobby"}
-        self.assertRedirects(self.client.post("/devices", sensor), "/devices", fetch_redirect_response=False)
+        self.assertContains(self.client.get("/sensors?add"), "Add sensor")
+        self.assertContains(self.client.get("/sprinklers?add"), "Add sprinkler")
+        sensor = {"id": "smoke-d1", "type": "Smoke", "threshold": "300", "location_zone": "Ground Floor - Lobby"}
+        self.assertRedirects(self.client.post("/sensors", sensor), "/sensors", fetch_redirect_response=False)
         made = SensorNode.objects.get(pk="smoke-d1")
         self.assertEqual((made.type, made.threshold, made.location_zone, made.last_reading_at), ("Smoke", 300, "Ground Floor - Lobby", None))
-        refused = self.client.post("/devices", {**sensor, "threshold": "0"})  # a duplicate id and a limit of 0
+        refused = self.client.post("/sensors", {**sensor, "threshold": "0"})  # a duplicate id and a limit of 0
         self.assertEqual(refused.status_code, 400)
         self.assertContains(refused, "already exists", status_code=400)
         self.assertContains(refused, "Limit must be above 0.", status_code=400)
-        sprinkler = {"kind": "sprinkler", "id": "spr-d1", "zone": "Ground Floor - Lobby", "mode": "Manual"}
-        self.assertRedirects(self.client.post("/devices", sprinkler), "/devices", fetch_redirect_response=False)
+        sprinkler = {"id": "spr-d1", "zone": "Ground Floor - Lobby", "mode": "Manual"}
+        self.assertRedirects(self.client.post("/sprinklers", sprinkler), "/sprinklers", fetch_redirect_response=False)
         self.assertEqual(SmartSprinkler.objects.get(pk="spr-d1").mode, "Manual")
         SmartSprinkler.objects.filter(pk="spr-d1").update(is_active=True)
-        self.client.post("/devices", {"kind": "sprinkler", "delete": "spr-d1"})  # spraying: never removed
+        self.client.post("/sprinklers", {"delete": "spr-d1"})  # spraying: never removed
         self.assertTrue(SmartSprinkler.objects.filter(pk="spr-d1").exists())
         SmartSprinkler.objects.filter(pk="spr-d1").update(is_active=False)
         for kind, device in (("sprinkler", "spr-d1"), ("sensor", "smoke-d1")):
-            self.client.post("/devices", {"kind": kind, "delete": device})
+            self.client.post(f"/{kind}s", {"delete": device})
         self.assertFalse(SmartSprinkler.objects.filter(pk="spr-d1").exists() or SensorNode.objects.filter(pk="smoke-d1").exists())
 
     def test_logout_needs_a_post(self):

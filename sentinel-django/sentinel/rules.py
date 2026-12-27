@@ -1,5 +1,6 @@
 """Pure business rules shared by the alert engine, the JSON mapping and the tests (no database access)."""
 import re
+from urllib.parse import quote
 
 from django.conf import settings
 
@@ -52,6 +53,17 @@ def is_stale(sensor, now) -> bool:
     """No valid reading for SENSOR_STALE_SECONDS, or none ever: its value says nothing about the room now."""
     last = sensor.last_reading_at
     return last is None or (now - last).total_seconds() >= settings.SENTINEL["SENSOR_STALE_SECONDS"]
+
+
+CAMERA_PATHS = {  # main (sharp) stream of each maker; {channel}: the camera's number on a recorder, 1 for a camera by itself
+    "imou": "/cam/realmonitor?channel={channel}&subtype=0",  # Imou and Dahua
+    "hikvision": "/Streaming/Channels/{channel}01",
+}
+
+
+def camera_link(maker: str, ip: str, password: str, channel: int, user: str = "admin") -> str:
+    """The RTSP link of a camera or recorder (NVR), so nobody has to write it by hand."""
+    return f"rtsp://{quote(user, safe='')}:{quote(password, safe='')}@{ip}:554{CAMERA_PATHS[maker].format(channel=channel)}"
 
 
 def mask_credentials(url: str) -> str:

@@ -42,7 +42,7 @@ class IncidentSource(models.TextChoices):
     VISION = "Vision"
     SENSOR = "Sensor"
     MANUAL = "Manual"
-    CAMERA_LOST = "CameraLost"
+    CAMERA_LOST = "CameraLost"  # with SENSOR_LOST only in older rows: a lost device is now an alert on the dashboard
     SENSOR_LOST = "SensorLost"  # fits the existing nvarchar(16) column: no schema change
     CROWD = "Crowd"  # a room or exit over its configured limit (occupancy.evaluate_crowd); same column
 

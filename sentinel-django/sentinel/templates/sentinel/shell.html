@@ -24,7 +24,6 @@
   <nav class="nav" aria-label="Configuration">
     <a class="nav-link" href="{% url 'ai' %}" {% if page == 'ai' %}aria-current="page"{% endif %} id="ai-link" title="AI service status unknown"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M14 4v4M8 10v4M16 16v4"/></svg><span class="nav-label">AI Settings</span> <span class="dot dot-red" id="ai-dot"></span></a>
     <a class="nav-link" href="{% url 'notifications' %}" title="Notifications" {% if page == 'notifications' %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0"/></svg><span class="nav-label">Notifications</span></a>
-    {% if user.is_admin %}<a class="nav-link" href="{% url 'devices' %}" title="Settings" {% if page == 'devices' %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg><span class="nav-label">Settings</span></a>{% endif %}
   </nav>
   <div class="side-foot">Sentinel · Fire Safety Command</div>
 </aside>

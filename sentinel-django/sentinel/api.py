@@ -290,7 +290,8 @@ def incident_logs(request):
     if log_type is not None and log_type not in IncidentLogType.values:
         raise services.invalid("type", "Unknown log type.")
     incident_id = _int(q["incidentId"], "incidentId") if q.get("incidentId") else None
-    return Response(services.list_logs(incident_id, log_type, _int(q.get("limit", 200), "limit")))
+    return Response(services.list_logs(incident_id, log_type, _int(q.get("limit", 200), "limit"),
+                                       technical=q.get("technical") != "false"))
 
 
 def _incident(incident_id) -> IncidentAlert:

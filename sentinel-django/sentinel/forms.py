@@ -1,5 +1,6 @@
 """Server-side validation for the login page and cameras. CameraForm also validates the /api/cameras endpoints,
 so the Devices page and API clients get exactly the same rules and messages."""
+import ipaddress
 import re
 from datetime import timedelta
 from urllib.parse import urlsplit
@@ -8,7 +9,7 @@ from django import forms
 from django.utils import timezone
 
 from .models import CameraFeed, FeedType, SensorNode, SensorType, SmartSprinkler, SprinklerMode, StreamFormat
-from .rules import mask_credentials
+from .rules import camera_link, mask_credentials
 
 CAMERA_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 ZONE_NAME = re.compile(r"^\S.* - \S.*$")  # "Floor - Area", so an alert says where to go
@@ -104,6 +105,12 @@ class CameraForm(forms.Form):
     stream_format = forms.ChoiceField(choices=StreamFormat.choices, initial=StreamFormat.SIMULATED,
                                       error_messages={"invalid_choice": "Unknown stream format.", "required": "Unknown stream format."})
 
+    # Easy setup on the Live Cameras page: with a maker chosen, these four make stream_url and stream_format.
+    maker = forms.ChoiceField(required=False, choices=[("imou", "Imou / Dahua"), ("hikvision", "Hikvision"), ("", "Other: I have the link")])
+    camera_ip = forms.CharField(required=False, max_length=64)
+    camera_password = forms.CharField(required=False, max_length=128, strip=False)
+    camera_channel = forms.IntegerField(required=False, min_value=1, max_value=64)
+
     def __init__(self, *args, camera: CameraFeed | None = None, **kwargs):
         super().__init__(*args, **kwargs)
         self.camera = camera  # None = adding a new camera
@@ -136,3 +143,19 @@ class CameraForm(forms.Form):
         if len(value) > 500 or (parts and not (parts.scheme in ("rtsp", "rtsps", "http", "https") and parts.netloc)):
             raise forms.ValidationError("Stream link must be an rtsp://, http:// or https:// address (max 500), or empty for a simulated feed.")
         return value
+
+    def clean(self):
+        data = super().clean()
+        if not data.get("maker"):
+            return data
+        try:
+            ip = str(ipaddress.IPv4Address(data.get("camera_ip") or ""))
+        except ValueError:
+            self.add_error("camera_ip", "Enter the IP address of the camera or recorder, e.g. 192.168.1.2.")
+            return data
+        if not data.get("camera_password"):
+            self.add_error("camera_password", "Enter the password (the Safety Code on the sticker, or the one you set).")
+        elif "camera_channel" not in self.errors:
+            data["stream_url"] = camera_link(data["maker"], ip, data["camera_password"], data.get("camera_channel") or 1)
+            data["stream_format"] = StreamFormat.MJPEG  # shown through the video relay
+        return data

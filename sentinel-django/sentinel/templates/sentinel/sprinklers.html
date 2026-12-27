@@ -5,10 +5,33 @@
 <main class="page">
   <header class="page-head">
     <span class="page-sub" id="relay-summary"></span>
-    <button type="button" class="btn btn-danger-soft push-right" id="master-switch">Turn ALL on…</button>
+    {% if user.is_admin %}<a class="btn btn-primary btn-sm push-right" href="{% url 'sprinklers' %}?add">+ Sprinkler</a>{% endif %}
+    <button type="button" class="btn btn-danger-soft{% if not user.is_admin %} push-right{% endif %}" id="master-switch">Turn ALL on…</button>
   </header>
+  {% if show_form %}
+    <form method="post" class="panel stack" aria-label="Add sprinkler" novalidate>
+      {% csrf_token %}
+      <h2 class="section-title">Add sprinkler</h2>
+      <label class="field"><span>Id</span><input class="input mono" name="id" value="{{ sprinkler_form.id.value|default_if_none:'' }}" placeholder="e.g. spr-d1" maxlength="64" required>
+        {% for e in sprinkler_form.id.errors %}<span class="error">{{ e }}</span>{% endfor %}</label>
+      <label class="field"><span>Where (zone)</span><input class="input" name="zone" list="zone-list" value="{{ sprinkler_form.zone.value|default_if_none:'' }}"
+        placeholder="e.g. Ground Floor - Lobby" maxlength="64" required>
+        {% for e in sprinkler_form.zone.errors %}<span class="error">{{ e }}</span>{% endfor %}</label>
+      <label class="field"><span>Mode</span><select class="input" name="mode">{% for value, label in modes %}
+        <option value="{{ value }}" {% if sprinkler_form.mode.value == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+      <p class="tiny muted">Auto opens by itself in an emergency in its zone (real data only, see Alerts__AutoSprinklerOnSimulatedData);
+        Manual only by a person. The zone must be the same name as the cameras and sensors of that area.</p>
+      <div class="row"><button type="submit" class="btn btn-primary btn-sm">Add sprinkler</button>
+          <a class="btn btn-ghost btn-sm" href="{% url 'sprinklers' %}">Cancel</a></div>
+    </form>
+  {% endif %}
   <p class="page-note">Auto = opens by itself in an emergency in its area. Manual = only a person opens it. Every switch asks once before it changes.</p>
   <ul class="relay-areas" id="relays"><li class="empty">Loading sprinklers…</li></ul>
   <section class="panel relay-detail" id="relay-detail" aria-live="polite"><p class="muted">Click a sprinkler to change it.</p></section>
+  {% if user.is_admin %}
+  <form method="post" id="delete-form" data-confirm="Delete sprinkler?" data-confirm-label="Delete" data-text="{id} is removed from the system (the relay itself is not switched).">
+    {% csrf_token %}<input type="hidden" name="delete"></form>
+  <datalist id="zone-list">{% for z in zones %}<option value="{{ z }}"></option>{% endfor %}</datalist>
+  {% endif %}
 </main>
 {% endblock %}

@@ -39,7 +39,7 @@ $env:SENTINEL_DEVICE_KEY = "<project .env ka Device__ApiKey>"
 Aam taur par yeh sab project folder ka `.\start.ps1` khud karta hai (Server + AI service; device key `.env` se leta hai).
 
 - Django server AI service ka address `.env` ke `AiService__BaseUrl` se leta hai (default `http://localhost:8008`).
-- `SENTINEL_DEVICE_KEY` set ho to service har 60 s server se camera list (`GET /api/cameras`) parhti hai; dashboard ke **Settings** page (`/devices`) par add kiya camera ek minute ke andar analyse hone lagta hai. `config.json` ki zaroorat sirf extra cameras ke liye hai.
+- `SENTINEL_DEVICE_KEY` set ho to service har 60 s server se camera list (`GET /api/cameras`) parhti hai; dashboard ke **Live Cameras** page (`/cameras`) par add kiya camera ek minute ke andar analyse hone lagta hai. `config.json` ki zaroorat sirf extra cameras ke liye hai.
 - Dashboard ke **AI Settings** page aur sidebar ke dot mein service ki haalat dikhti hai: hara = sab models load, peela = koi model ghayab, laal = offline.
 
 ## HTTP endpoints

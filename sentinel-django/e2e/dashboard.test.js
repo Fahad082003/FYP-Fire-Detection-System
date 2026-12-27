@@ -232,7 +232,7 @@ test('risk warning: a room within 5 m of a fire appears in the Live Event Log an
     const page = await dashboard('/activity');
     await postFrame({ cameraId: 'cam-lobby', fireSeverity: 'Low', detections: [{ category: 'Fire', confidence: 0.9, bbox: [100, 100, 60, 60] }] });
     await page.locator('#activity', { hasText: "Proximity-based risk warning (not a fire-spread prediction): room 'Near room' is 5 m" }).waitFor();
-    await page.locator('#history-table tr', { hasText: 'RiskWarning' }).first().waitFor();
+    await page.locator('#history-table tr', { hasText: 'Risk warning' }).first().waitFor();
     assert.deepEqual(page.problems, []);
     await page.context().close();
   } finally {
@@ -334,9 +334,9 @@ test('camera tile shows live AI counts and the overlay canvas, then "NO AI DATA"
   await page.context().close();
 });
 
-test('devices: validation errors, add, edit and delete a camera (with confirmation)', async () => {
+test('cameras page: validation errors, add, edit and delete a camera (with confirmation)', async () => {
   const page = await newPage();
-  await page.goto(`${BASE}/devices`);
+  await page.goto(`${BASE}/cameras`);
   await page.getByRole('link', { name: '+ Camera' }).click();
   await page.fill('input[name=id]', 'cam-e2e');
   await page.fill('input[name=name]', 'E2E Gate');
@@ -345,6 +345,7 @@ test('devices: validation errors, add, edit and delete a camera (with confirmati
   await page.getByText('Zone must be "Floor - Area"').waitFor(); // server-side validation, value kept
   assert.equal(await page.inputValue('input[name=name]'), 'E2E Gate');
   await page.fill('input[name=location_zone]', 'Ground Floor - Gate');
+  await page.selectOption('select[name=maker]', ''); // Other: I have the link
   await page.fill('input[name=stream_url]', 'rtsp://user:secret@10.0.0.20/live');
   await page.getByRole('button', { name: 'Save' }).click();
   await page.locator('.toast', { hasText: 'Camera saved: E2E Gate' }).waitFor();
@@ -452,7 +453,7 @@ test('overview: building status, device counts, fire and smoke apart, camera sta
   const status = page.locator('#building-status');
   const agrees = () => page.waitForFunction(() => { // Safe / Warning / Emergency always say what the status banner says
     const pill = document.getElementById('status-pill').textContent.split(' ')[0];
-    return { ALL: 'Building is Safe', MONITORING: 'Warning', ELEVATED: 'Warning', CRITICAL: 'Emergency' }[pill] === document.querySelector('#building-status [data-title]').textContent;
+    return { ALL: 'Building is Safe', MONITORING: 'Needs your attention', ELEVATED: 'Needs your attention', CRITICAL: 'Emergency' }[pill] === document.querySelector('#building-status [data-title]').textContent;
   }, null, POLL);
   await agrees();
   if (await status.locator('[data-title]').textContent() === 'Building is Safe') assert.equal(await status.locator('[data-text]').textContent(), 'No fire or smoke anywhere.');
@@ -477,8 +478,7 @@ test('overview: building status, device counts, fire and smoke apart, camera sta
   await fireSize.waitFor();
   await cams.locator('#camera-detail a', { hasText: /^Open incident #\d+$/ }).waitFor();
   await cams.context().close();
-  await status.locator('[data-title]', { hasText: /^(Emergency|Warning)$/ }).waitFor();
-  await page.locator('#attention .att', { hasText: 'Warehouse' }).first().waitFor(); // the problem is listed under "Needs your attention"
+  await status.locator('[data-title]', { hasText: /^(Emergency|Needs your attention)$/ }).waitFor();
   await agrees();
   assert.match(await status.locator('[data-text]').textContent(), /Warehouse/);
 
@@ -500,7 +500,7 @@ test('overview: building status, device counts, fire and smoke apart, camera sta
   await list.locator('#health-strip .hs', { hasText: 'AI Models' }).filter({ hasText: 'Healthy' }).waitFor(POLL);
   for (const [name, path] of [['Live Cameras', '/cameras'], ['Floor Plan', '/map'], ['Occupancy & Heatmap', '/occupancy'], ['Incidents', '/incidents'],
     ['Sensors', '/sensors'], ['Sprinklers', '/sprinklers'], ['Activity Log', '/activity'], ['Reports & Analytics', '/reports'], ['AI Settings', '/ai'],
-    ['Notifications', '/notifications'], ['Settings', '/devices'], ['Overview', '/']]) {
+    ['Notifications', '/notifications'], ['Overview', '/']]) {
     await list.locator('.sidebar .nav-link', { has: list.getByText(name, { exact: true }) }).click(); // every menu item opens its page
     await list.waitForURL(`${BASE}${path}`);
     assert.equal(await list.locator('.sidebar .nav-link[aria-current="page"] .nav-label').textContent(), name); // and is the highlighted one
@@ -516,7 +516,7 @@ test('accessibility basics and no broken routes on every page, also at phone wid
     const page = await newPage();
     await page.setViewportSize({ width, height: 900 });
     for (const path of ['/', '/cameras', '/sensors', '/sprinklers', '/incidents', '/activity', '/map', '/occupancy', '/floor-plans', '/ai',
-      '/notifications', '/devices', '/devices?add', '/reports']) {
+      '/notifications', '/cameras?add', '/sensors?add', '/sprinklers?add', '/reports']) {
       const response = await page.goto(`${BASE}${path}`);
       assert.equal(response.status(), 200, path);
       await page.waitForLoadState('networkidle').catch(() => undefined); // the live stream keeps one request open
@@ -546,7 +546,7 @@ test('fusion: a camera fire and a smoke warning in the same zone mark the incide
     body: JSON.stringify({ readings: [{ sensorId: 'smoke-c1', value }], simulated: true }) });
   await smoke(250); // Warning (limit 300 ppm)
   await row.filter({ hasText: '+ SMOKE SENSOR' }).waitFor();
-  await page.locator('#history-table', { hasText: 'Corroborated' }).waitFor();
+  await page.locator('#history-table', { hasText: 'Confirmed by sensor' }).waitFor();
   await smoke(260);
   const logs = await api(`/api/incidents/logs?incidentId=${body.incidentId}&type=Corroborated`);
   assert.equal(logs.length, 1);
@@ -564,9 +564,7 @@ test('reports: totals, false-alarm rate and breakdowns for the last 7 days; a cu
   const kpi = async (label) => Number(await page.locator('#report-kpis .kpi').filter({ has: page.getByText(label, { exact: true }) }).locator('.kpi-value').textContent());
   const row = async (name) => (await page.locator('#report-empty').count()) ? 0 // no incidents yet (test run alone): no tables
     : Number(await page.locator('table.data tr').filter({ has: page.getByRole('cell', { name, exact: true }) }).locator('td.num').textContent());
-  // The watchdog opens CameraLost/SensorLost incidents for earlier tests' cameras and sensors at any moment (10 s / 5 s after their
-  // last frame or reading), so the total is compared without them, all values from one page render.
-  const counts = async () => ({ total: await kpi('Total incidents') - await row('CameraLost') - await row('SensorLost'),
+  const counts = async () => ({ total: await kpi('Total incidents'),
     falseAlarms: await kpi('False alarms'), critical: await row('Critical'), manual: await row('Manual') });
   const before = await counts();
   const created = await api('/api/incidents/dispatch', { method: 'POST', body: JSON.stringify({ zone: 'Report Zone', severity: 'Critical', activateSprinklers: false }) });
@@ -593,7 +591,7 @@ test('reports: totals, false-alarm rate and breakdowns for the last 7 days; a cu
 });
 
 // Last on purpose: a sensor read here goes Stale again 5 s later (Alerts__SensorStaleSeconds=5 in e2e/run.py).
-test('sensor staleness: a silent sensor turns Stale with its last reading time and a "Sensor lost" incident; a reading restores it', async () => {
+test('sensor staleness: a silent sensor turns Stale with its last reading time and an alert on the Overview, no incident; a reading restores it', async () => {
   const page = await dashboard('/sensors');
   const card = page.locator('.sensor', { hasText: 'temp-c1' });
   const read = (value) => fetch(`${BASE}/api/iot/sensors/temp-c1/readings`, { method: 'POST',
@@ -607,14 +605,13 @@ test('sensor staleness: a silent sensor turns Stale with its last reading time a
   await card.locator('.state-badge', { hasText: 'Not reporting' }).waitFor(POLL); // pushed by the server, no page reload
   assert.match(await card.textContent(), /last reading /);
   const list = await newPage();
-  await list.goto(`${BASE}/incidents`);
-  const row = list.locator('#incident-rows tr', { hasText: '(sensor temp-c1)' });
-  await row.filter({ hasText: 'Sensor lost' }).waitFor();
-  const [episode] = (await api('/api/incidents?resolved=false')).filter((i) => i.source === 'SensorLost' && i.sensorId === 'temp-c1');
-  assert.match(episode.message, /^Sensor unavailable: no valid reading from Temperature sensor temp-c1 since /);
+  await list.goto(`${BASE}/`);
+  const alert = list.locator('#building-status', { hasText: 'Sensor offline: temp-c1' });
+  await alert.waitFor();
+  assert.equal((await api('/api/incidents')).filter((i) => i.source === 'SensorLost').length, 0);
   await read(22);
   await card.locator('.state-badge', { hasText: 'Normal' }).waitFor();
-  assert.equal((await api(`/api/incidents/logs?incidentId=${episode.id}&type=SensorRecovered`)).length, 1);
+  await alert.waitFor({ state: 'detached' });
   assert.deepEqual(await relays(), before); // staleness and recovery never switch a relay
   assert.deepEqual([...page.problems, ...list.problems], []);
   await list.context().close();
@@ -700,8 +697,8 @@ test('smoke: a smoke-only camera alert is its own incident, marked SMOKE (no fir
   assert.match(await row.textContent(), /Medium/);
   await row.locator('[data-pick-incident]').click();
   await page.locator('#incident-detail', { hasText: 'no fire' }).filter({ hasText: 'seen by the AI' }).waitFor();
-  await page.locator('#history-table', { hasText: 'SmokeMeasurement' }).waitFor();
-  assert.match(await page.locator('#history-table').textContent(), /top confidence 0\.81/);
+  await page.locator('#history-table', { hasText: 'Opened' }).waitFor();
+  assert.doesNotMatch(await page.locator('#history-table').textContent(), /SmokeMeasurement/); // technical entries are saved, not listed
   assert.deepEqual(page.problems, []);
   await page.context().close();
   await resolveAll();
